@@ -203,6 +203,169 @@ def check_sort_ties_random():
     assert abs(np.corrcoef(rows, out[0][bg])[0, 1]) < 0.1, np.corrcoef(rows, out[0][bg])[0, 1]
 
 
+S_CFG = {"chirp_z": 6.0, "ridge_low": 3.0, "ridge_high": 6.0, "min_pixels": 50, "angle_step": 15, "scales": [1.0, 1.25, 1.5], "lambda_object": 0.1,
+         "object_radius": 2, "deform": 0}
+
+
+def _track_image(tc=25.0, a=135.0):
+    """Noise 0.3 +- 0.05 with a CBC track f = a tau^(-3/8) painted at 0.9 (log 35-512 Hz, 0.25 s columns)."""
+    from gwarhol.structures import track
+    src = np.clip(0.3 + 0.05 * np.random.default_rng(2).normal(size=(3, 128, 128)), 0, 1).astype(np.float32)
+    rows, cols = track(tc, a, 128, [35, 512])
+    src[1, rows, cols] = 0.9
+    return src
+
+
+def check_chirp_track():
+    from gwarhol.structures import chirp_track
+    z, tc, a, rows, cols = chirp_track(_track_image(), [35, 512])
+    assert abs(a / 135 - 1) < 0.1 and abs(tc - 25) < 1 and z > 6, (z, tc, a)
+
+
+def check_structures_quiet():
+    from gwarhol.structures import find_structures
+    src = np.clip(0.3 + 0.05 * np.random.default_rng(3).normal(size=(3, 128, 128)), 0, 1).astype(np.float32)
+    labels, info = find_structures(src, S_CFG, [35, 512])
+    assert labels.max() == 0 and info == [], info
+
+
+def _object_case(angle_deg):
+    """Flat 0.2 source with a bright L-shaped object near (20, 20); target: flat 0.2 with the same L, rotated by angle_deg, near (70, 60)."""
+    src = np.full((3, 128, 128), 0.2, np.float32)
+    tgt = src.copy()
+    L = [(r, 0) for r in range(20)] + [(0, c) for c in range(1, 12)]
+    th = np.deg2rad(angle_deg)
+    for r, c in L:
+        src[:, 20 + r, 20 + c] = 0.9
+        rr, cc = np.cos(th) * r - np.sin(th) * c, np.sin(th) * r + np.cos(th) * c
+        tgt[:, int(round(70 + rr)), int(round(60 + cc))] = 0.9
+    labels = np.zeros((128, 128), int); labels[src[0] > 0.5] = 1
+    return src, tgt, labels
+
+
+def check_place_translation():
+    from gwarhol.structures import place
+    src, tgt, labels = _object_case(0)
+    anchors, tr = place(src, tgt, labels, {**S_CFG, "angle_step": 90, "scales": [1.0]})
+    obj = np.flatnonzero(labels.ravel())
+    q = np.round(anchors[obj]).astype(int)
+    assert (tgt[0][q[:, 0], q[:, 1]] > 0.5).mean() > 0.95, tr
+    noise = np.flatnonzero(labels.ravel() == 0)
+    assert (anchors[noise] == np.stack(np.divmod(noise, 128), 1)).all()
+
+
+def check_place_rotation():
+    from gwarhol.structures import place
+    src, tgt, labels = _object_case(90)
+    anchors, tr = place(src, tgt, labels, {**S_CFG, "angle_step": 90, "scales": [1.0]})
+    q = np.round(anchors[np.flatnonzero(labels.ravel())]).astype(int)
+    assert (tgt[0][q[:, 0], q[:, 1]] > 0.5).mean() > 0.95 and tr[0]["angle_deg"] % 360 == 90, tr
+
+
+def check_anchored():
+    """Anchored assignment: a permutation; structure pixels end within object_radius of their anchors; identity anchors and
+    src = tgt keep everything in place."""
+    from gwarhol.solve import solve_anchored
+    from gwarhol.structures import place
+    src, tgt, labels = _object_case(90)
+    anchors, _ = place(src, tgt, labels, {**S_CFG, "angle_step": 90, "scales": [1.0]})
+    stiff = labels.ravel() > 0
+    perm = solve_anchored(src[0], tgt[0], anchors, stiff, 0.001, 0.1, 2)
+    assert (np.bincount(perm, minlength=128 ** 2) == 1).all()
+    where = np.empty(128 ** 2, int); where[perm] = np.arange(128 ** 2)          # target position of every source pixel
+    d = np.hypot(where[stiff] // 128 - anchors[stiff, 0], where[stiff] % 128 - anchors[stiff, 1])
+    assert d.max() <= 2 + 1e-9, d.max()
+    ident = np.stack(np.divmod(np.arange(128 ** 2), 128), 1).astype(float)
+    assert (solve_anchored(src[0], src[0], ident, stiff, 0.001, 0.1, 2) == np.arange(128 ** 2)).all()
+
+
+
+def check_config_structures():
+    """Structures mode: defaults filled in for the structure parameters; lambda = 0 accepted (noise sorted, solve_anchored)."""
+    from gwarhol.config import load_config
+    tmp = f"{TMP}/gwarhol_cfg.yaml"
+    c = load_config(_yaml(tmp, BASE.replace("lambda: [1e-3, 0.0005]", "lambda: [1e-3], mode: structures")))
+    assert c["rearrange"]["structures"]["chirp_z"] == 6.0 and c["rearrange"]["structures"]["scales"] == [1.0, 1.25, 1.5]
+    assert load_config(_yaml(tmp, BASE.replace("lambda: [1e-3, 0.0005]", "lambda: [0], mode: structures")))["rearrange"]["lambda"] == [0]
+
+
+
+def check_anchored_sort():
+    """lambda = 0 for noise: structure pixels within object_radius of their anchors, the noise is the exact sort into the free places
+    (noise values increase with target values)."""
+    from gwarhol.solve import solve_anchored
+    from gwarhol.structures import place
+    src, tgt, labels = _object_case(90)
+    src = src + np.random.default_rng(1).random(src.shape).astype(np.float32) * 0.1
+    tgt = tgt + np.random.default_rng(2).random(tgt.shape).astype(np.float32) * 0.1
+    anchors, _ = place(src, tgt, labels, {**S_CFG, "angle_step": 90, "scales": [1.0]})
+    stiff = labels.ravel() > 0
+    perm = solve_anchored(src[0], tgt[0], anchors, stiff, 0, 0.1, 2)
+    assert (np.bincount(perm, minlength=128 ** 2) == 1).all()
+    where = np.empty(128 ** 2, int); where[perm] = np.arange(128 ** 2)
+    assert np.hypot(where[stiff] // 128 - anchors[stiff, 0], where[stiff] % 128 - anchors[stiff, 1]).max() <= 2 + 1e-9
+    q = where[~stiff]
+    s_, t_ = src[0].ravel()[~stiff], tgt[0].ravel()[q]
+    assert (np.diff(s_[np.lexsort((s_, t_))]) >= 0).all()             # lexsort: some target values tie in float32
+
+
+
+def check_ridge_glitch():
+    """A faint thin glitch (0.5, under any plain colour threshold that the noise does not cross) is found by the Sato ridge filter."""
+    from gwarhol.structures import find_structures
+    src = np.clip(0.3 + 0.05 * np.random.default_rng(3).normal(size=(3, 128, 128)), 0, 1).astype(np.float32)
+    src[1, 30:90, 100:102] = 0.5
+    labels, info = find_structures(src, S_CFG, [35, 512])
+    g = labels[30:90, 100:102]
+    assert [i["kind"] for i in info] == ["blob"] and (g > 0).mean() > 0.8, info
+
+
+def check_animation_blocks():
+    """Structures fly as rigid blocks: half-way through a block's flight, the distances between its pixels are those of the source
+    (up to the 2 px each pixel may land from its anchor, and rounding); first frame = source, last = output."""
+    from gwarhol.animate import frames, positions
+    from gwarhol.solve import apply, solve_anchored
+    from gwarhol.structures import place
+    src, tgt, labels = _object_case(90)
+    anchors, tr = place(src, tgt, labels, {**S_CFG, "angle_step": 90, "scales": [1.0]})
+    perms = [solve_anchored(src[k], tgt[k], anchors, labels.ravel() > 0, 0, 0.1, 2) for k in range(3)]
+    blocks = (labels.ravel(), tr)
+    f = frames(src, perms, blocks)
+    assert (f[0][::4, ::4] == (src.transpose(1, 2, 0)[::-1] * 255).round().astype(np.uint8)).all()
+    assert (f[-1][::4, ::4] == (apply(src, perms).transpose(1, 2, 0)[::-1] * 255).round().astype(np.uint8)).all()
+    obj = np.flatnonzero(labels.ravel())
+    pos = positions(perms[0], 128, blocks, 0.5, 1)                   # (n^2, 2) source-pixel positions half-way through block 1
+    d = lambda x: np.hypot(*(x[:, None, :] - x[None, :, :]).transpose(2, 0, 1))
+    orig = np.stack(np.divmod(obj, 128), 1).astype(float)
+    assert np.abs(d(pos[obj]) - d(orig)).max() <= 4 + 1e-9
+
+
+
+def check_deform_contour():
+    """deform = 1: a straight bar is bent along the target's main contour (a ring), unbroken: its pixels land on the ring, and
+    consecutive pixels of its centre line stay neighbours."""
+    from gwarhol.structures import place
+    src = np.full((3, 128, 128), 0.2, np.float32)
+    src[:, 20:80, 20:23] = 0.9
+    yy, xx = np.mgrid[:128, :128]
+    tgt = np.where(np.abs(np.hypot(yy - 64, xx - 64) - 30) < 2, 0.9, 0.2).astype(np.float32)[None].repeat(3, 0)
+    labels = (src[0] > 0.5).astype(int)
+    anchors, tr = place(src, tgt, labels, {**S_CFG, "deform": 1})
+    assert tr[0]["move"] == "deformed", tr
+    obj = np.flatnonzero(labels.ravel())
+    q = np.round(anchors[obj]).astype(int)
+    assert (tgt[0][q[:, 0], q[:, 1]] > 0.5).mean() > 0.9
+    mid = np.arange(20, 80) * 128 + 21                               # the bar's centre column, in order
+    assert np.hypot(*np.diff(anchors[mid], axis=0).T).max() <= 2, np.hypot(*np.diff(anchors[mid], axis=0).T).max()
+
+
+def check_animation_together():
+    """The structures fly together (overlapping flights), not one at a time."""
+    from gwarhol.animate import block_times
+    t = block_times(3)
+    assert all(t[k + 1][0] < t[k][1] for k in range(2)), t
+
+
 if __name__ == "__main__":
     names = sys.argv[1:] or [k[6:] for k in list(globals()) if k.startswith("check_")]
     for n in names:

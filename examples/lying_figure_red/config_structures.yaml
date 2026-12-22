@@ -1,0 +1,20 @@
+# Example lying_figure_red: the image rebuilt channel by channel from the H1 (R), L1 (G) and V1 (B) Q-transforms around GW170817.
+# Structures mode: chirp and glitches moved as rigid blocks (one transform for all channels), noise sorted (lambda = 0).
+name: lying_figure_red
+input:
+  image: examples/lying_figure_red/input.png
+  kind: photo                  # photo (colours kept) | drawing (strokes made bright, grey)
+output_dir: examples/lying_figure_red/output_structures
+data:
+  detectors: [H1, L1, V1]      # -> R, G, B; local frames first, else public GWOSC
+  source: event                # event | interval
+  event_gps: 1187008882.43     # GW170817 merger (GWTC-1)
+  window: [-28, 4]             # s around the event (128 pixels of 0.25 s)
+transform:
+  q: 64
+  frange: [35, 512]            # Hz, log axis
+  pixels: 128
+  emax: 25                     # colour = sqrt(clip(E / emax, 0, 1))
+rearrange:
+  mode: structures             # per_channel | joint | structures
+  lambda: [0]                  # noise sorted into the free places, after the structures

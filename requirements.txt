@@ -6,3 +6,4 @@ matplotlib
 pillow
 pyyaml
 h5py
+scikit-image

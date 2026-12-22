@@ -1,0 +1,119 @@
+{
+ "config": {
+  "name": "jhon_rod",
+  "input": {
+   "image": "examples/jhon_rod/input.png",
+   "kind": "drawing",
+   "fill": "black"
+  },
+  "output_dir": "examples/jhon_rod/output_deform",
+  "data": {
+   "detectors": [
+    "H1",
+    "L1",
+    "V1"
+   ],
+   "source": "event",
+   "event_gps": 1187008882.43,
+   "window": [
+    -28.0,
+    4.0
+   ]
+  },
+  "transform": {
+   "q": 64,
+   "frange": [
+    35.0,
+    512.0
+   ],
+   "pixels": 128,
+   "emax": 25.0
+  },
+  "rearrange": {
+   "mode": "structures",
+   "lambda": [
+    0.0
+   ],
+   "structures": {
+    "chirp_z": 6.0,
+    "ridge_low": 3.0,
+    "ridge_high": 6.0,
+    "min_pixels": 50,
+    "angle_step": 15,
+    "scales": [
+     1.0,
+     1.25,
+     1.5
+    ],
+    "lambda_object": 0.1,
+    "object_radius": 2,
+    "deform": 1
+   }
+  }
+ },
+ "sources": {
+  "H1": "local O2_GWOSC_4KHZ_rebundled/H1_O2_valid_bundle_000081_1186825447-1187018570_4096Hz_float64.h5",
+  "L1": "local O2_GWOSC_4KHZ_rebundled/L1_O2_valid_bundle_000083_1187004231-1187225084_4096Hz_float64.h5",
+  "V1": "GWOSC (public)"
+ },
+ "window_gps": [
+  1187008854.43,
+  1187008886.43
+ ],
+ "event_gps": 1187008882.43,
+ "time_label": "time from event (s)",
+ "structures": [
+  {
+   "label": 1,
+   "kind": "chirp",
+   "t_c_s": 28.0,
+   "A_Hz_s38": 135.9,
+   "z": 9.9,
+   "pixels": 428,
+   "move": "deformed",
+   "contour_start_px": 282.0,
+   "direction": -1,
+   "offset_px": -3
+  },
+  {
+   "label": 2,
+   "kind": "blob",
+   "pixels": 243,
+   "move": "rigid",
+   "angle_deg": 15,
+   "scale": 1.0,
+   "centre_px": [
+    25.2,
+    107.3
+   ],
+   "shift_px": [
+    31.8,
+    -37.3
+   ]
+  },
+  {
+   "label": 3,
+   "kind": "blob",
+   "pixels": 113,
+   "move": "rigid",
+   "angle_deg": 300,
+   "scale": 1.0,
+   "centre_px": [
+    95.55,
+    107.34
+   ],
+   "shift_px": [
+    -79.55,
+    -43.34
+   ]
+  }
+ ],
+ "results": [
+  {
+   "lambda": 0.0,
+   "r": 0.8492,
+   "mean_move_px": 66.31,
+   "share_at_radius_cap": 0.0
+  }
+ ]
+}

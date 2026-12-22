@@ -44,7 +44,7 @@ def write(cfg, tgt, src, solved, info):
         out = apply(src, perms)
         tag = f"lambda{lam:g}"
         Image.fromarray(rgb(out)).resize((n * SCALE, n * SCALE), Image.NEAREST).save(f"{out_dir}/output_{tag}.png")
-        save_gif(src, perms, f"{out_dir}/anim_{tag}.gif")
+        save_gif(src, perms, f"{out_dir}/anim_{tag}.gif", info.get("blocks"))
         np.savez(f"{out_dir}/perms_{tag}.npz", *[p.astype(np.int32) for p in perms])
         channel_figure(cfg, out, f"{out_dir}/channels_{tag}.png")
         d = np.concatenate([moves(p, n) for p in perms])
@@ -68,5 +68,5 @@ def write(cfg, tgt, src, solved, info):
             a.set_xticks([])
     fig.tight_layout(pad=0.2, w_pad=0.3)
     fig.savefig(f"{out_dir}/summary.png", dpi=200)
-    json.dump({"config": cfg, **{k_: v for k_, v in info.items() if k_ != "time_axis"},
+    json.dump({"config": cfg, **{k_: v for k_, v in info.items() if k_ not in ("time_axis", "blocks")},
                "results": [{k_: v for k_, v in r.items() if k_ != "out"} for r in res]}, open(f"{out_dir}/run.json", "w"), indent=1)
