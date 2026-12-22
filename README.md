@@ -23,7 +23,8 @@ drawing; every other pixel is the detectors' noise.</em></p>
    (scikit-image) with a hysteresis threshold.
 3. **Placement.** The largest structures are bent along the image's curves: each pixel keeps its position along the structure's centre
    line and its distance to it, so the structure bends without breaking. The curves of a drawing are its outline; those of a photo come
-   from two networks: the subject's outline from DeepLabV3 (torchvision) and the inner lines from the DexiNed edge detector (kornia).
+   from two networks: the subject's outline from U²-Net salient-object segmentation (onnxruntime) and the inner lines from the DexiNed
+   edge detector (kornia).
    The other structures move rigidly (rotation, translation, scale ≥ 1) to where they match the image best.
 4. **Noise.** The remaining pixels are sorted into the free places by brightness, channel by channel (the exact optimum of the
    colour cost, as [obamify](https://github.com/Spu7Nix/obamify), Spu7Nix, MIT).
@@ -43,8 +44,8 @@ Each detector's share of the result (the colour it takes in the image):
 
 ![jhon_rod channels](examples/jhon_rod/output_deform/channels_lambda0.png)
 
-**lying_figure_red** — a photo (`examples/lying_figure_red/config_structures.yaml`). No subject is found by DeepLabV3 on a flat
-silhouette, so the curves come from the edge detector: the chirp and the glitch follow the body's outline.
+**lying_figure_red** — a photo (`examples/lying_figure_red/config_structures.yaml`). U²-Net cuts out the silhouette; as it touches
+the image's sides, its outline gives two curves: the chirp follows the top of the body, the glitch the bottom.
 
 ![lying_figure_red summary](examples/lying_figure_red/output_structures/summary.png)
 
@@ -118,5 +119,6 @@ structures found and where they went, fidelity r, pixel moves).
   128 cheapest candidates per pixel: about 1 min per channel at `lambda = 0.001` (5× faster than all candidates, cost 3e-5 above the
   optimum). In structures mode `lambda > 0` is not usable yet (over 20 min per channel: a structure that travels far forces long
   chains of noise moves).
-- The ML contours download two pretrained networks on first use (DexiNed ~135 MB, DeepLabV3 ~233 MB) and run on the GPU if there is
-  one.
+- The ML contours download two pretrained networks on first use (DexiNed ~135 MB; U²-Net ~176 MB, checksum verified, kept in
+  `data/models`); DexiNed runs on the GPU if there is one. `contours: ml` also works on drawings
+  (`examples/jhon_rod/config_deform_ml.yaml`: U²-Net fills the figure, the chirp follows its outline).

@@ -74,24 +74,24 @@
    "pixels": 428,
    "move": "deformed",
    "curve": 0,
-   "contour_start_px": 54.0,
-   "direction": 1,
-   "offset_px": 0
+   "contour_start_px": 382.0,
+   "direction": -1,
+   "offset_px": -1
   },
   {
    "label": 2,
    "kind": "blob",
    "pixels": 243,
    "move": "rigid",
-   "angle_deg": 0,
+   "angle_deg": 30,
    "scale": 1.0,
    "centre_px": [
     25.2,
     107.3
    ],
    "shift_px": [
-    33.8,
-    -51.3
+    69.8,
+    -60.3
    ]
   },
   {
@@ -99,23 +99,23 @@
    "kind": "blob",
    "pixels": 113,
    "move": "rigid",
-   "angle_deg": 300,
+   "angle_deg": 180,
    "scale": 1.0,
    "centre_px": [
     95.55,
     107.34
    ],
    "shift_px": [
-    -79.55,
-    -44.34
+    -45.55,
+    -51.34
    ]
   }
  ],
  "results": [
   {
    "lambda": 0.0,
-   "r": 0.6971,
-   "mean_move_px": 67.19,
+   "r": 0.7232,
+   "mean_move_px": 66.7,
    "share_at_radius_cap": 0.0
   }
  ]

@@ -6,7 +6,7 @@ GWarhol rebuilds an input image from the pixels of gravitational-wave Q-transfor
 
 **The method in use is structures mode** (`rearrange.mode: structures`, `gwarhol/structures.py`): the chirp and the glitches are kept
 whole and moved as blocks (one rotation, translation and scale >= 1 for all channels), the `deform` largest ones bent along the
-image's curves (`gwarhol/contours.py`: iso-line for drawings; DeepLabV3 outline + DexiNed edges for photos), then the noise pixels
+image's curves (`gwarhol/contours.py`: iso-line for drawings; U²-Net subject outline + DexiNed edges for photos), then the noise pixels
 sorted into the free places (`lambda: [0]`). The reference config is
 `examples/jhon_rod/config_deform.yaml`. `per_channel` and `joint` (plain obamify-style assignment) are kept for comparison.
 
@@ -24,7 +24,7 @@ python -m gwarhol.checks joint exif                       # only check_joint and
 - Running an example config overwrites its tracked output folder (`examples/*/output*/`). For a quick end-to-end test, use a copy of a config with another `output_dir` and `lambda: [0]` (instant sort; `lambda > 0` takes minutes).
 - The full check run stops at the first failure. `local_data` fails without the local frames under `/mnt/Storage` (see `FRAMES` in `gwarhol/data.py`), hiding every check after it: name the checks to run instead. `outputs` needs at least one earlier run in `results/`.
 - `solve_permutation` takes about 1 minute, the others seconds (the whole run about 2 minutes). `ml_curves` downloads DexiNed and
-  DeepLabV3 weights on first use and needs `torch`, `torchvision`, `kornia`. To run checks in parallel processes, give each its own `TMPDIR`: several write the same temporary file names.
+  U²-Net weights on first use (U²-Net into `data/models`, md5 checked) and needs `torch`, `kornia`, `onnxruntime`. To run checks in parallel processes, give each its own `TMPDIR`: several write the same temporary file names.
 
 ## Architecture
 

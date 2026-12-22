@@ -73,8 +73,8 @@
    "pixels": 428,
    "move": "deformed",
    "curve": 0,
-   "contour_start_px": 272.0,
-   "direction": -1,
+   "contour_start_px": 0.0,
+   "direction": 1,
    "offset_px": 1
   },
   {
@@ -82,9 +82,9 @@
    "kind": "blob",
    "pixels": 243,
    "move": "deformed",
-   "curve": 0,
-   "contour_start_px": 6.0,
-   "direction": 1,
+   "curve": 1,
+   "contour_start_px": 72.0,
+   "direction": -1,
    "offset_px": 2
   },
   {
@@ -99,16 +99,16 @@
     107.34
    ],
    "shift_px": [
-    -36.55,
-    -2.34
+    -39.55,
+    -51.34
    ]
   }
  ],
  "results": [
   {
    "lambda": 0.0,
-   "r": 0.8319,
-   "mean_move_px": 67.83,
+   "r": 0.8338,
+   "mean_move_px": 68.53,
    "share_at_radius_cap": 0.0
   }
  ]

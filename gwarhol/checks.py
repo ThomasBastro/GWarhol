@@ -487,6 +487,16 @@ def check_ml_curves_components():
     assert sorted(len(c) for c, _ in cs) == [40, 90], [len(c) for c, _ in cs]
 
 
+
+def check_outline_pieces():
+    """A subject touching the image border (a lying figure from edge to edge) gives every inside stretch of its outline as a curve:
+    here the top and the bottom edges, not only the longest."""
+    from gwarhol.contours import _outline
+    fg = np.zeros((128, 128), bool); fg[50:70, :] = True
+    pieces = _outline(fg)
+    assert len(pieces) == 2 and all(len(c) > 100 and not closed for c, closed in pieces), [len(c) for c, _ in pieces]
+
+
 if __name__ == "__main__":
     names = sys.argv[1:] or [k[6:] for k in list(globals()) if k.startswith("check_")]
     for n in names:

@@ -8,5 +8,5 @@ pyyaml
 h5py
 scikit-image
 torch
-torchvision
+onnxruntime
 kornia

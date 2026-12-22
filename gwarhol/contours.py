@@ -1,8 +1,12 @@
 """Curves of the input image along which the largest structures are bent (structures mode). Each curve: (points (m, 2) float in the
-target's frame, row 0 at the bottom; closed). Drawings: the longest iso-line of the target's luminance. Photos (ML): the subject's
-outline from DeepLabV3 (Chen et al. 2017, torchvision, COCO/VOC classes) first, image-border stretches removed; then the lines of the
-DexiNed edge map (Soria et al. 2020, kornia, BIPED weights), skeletonised and chained into curves (longest path, removed, repeated).
-No subject found (no COCO class, e.g. a flat silhouette): the edge-map curves only."""
+target's frame, row 0 at the bottom; closed). Drawings: the longest iso-line of the target's luminance. ML (photos by default): the
+subject's outline from U^2-Net salient-object segmentation (Qin et al. 2020; the u2net.onnx weights published with rembg, run with
+onnxruntime; class-agnostic, unlike DeepLabV3 which found nothing on a flat silhouette or a line drawing), stretches on the image border
+removed; then the lines of the DexiNed edge map (Soria et al. 2020, kornia, BIPED weights), skeletonised and chained into curves
+(longest path, removed, repeated)."""
+import hashlib
+import os
+import urllib.request
 import numpy as np
 from scipy import ndimage
 from scipy.sparse import coo_matrix
@@ -18,7 +22,11 @@ MIN_CURVE = 15          # px: shortest curve kept
 MAX_CURVES = 8          # curves taken from the edge map
 GAP = 2                 # px: band removed around a chained curve (and around the outline) before the next one
 BGR_MEAN = (103.939, 116.779, 123.68)     # DexiNed input: BGR in [0, 255] minus this mean (its training preprocessing)
-RGB_MEAN, RGB_STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)   # ImageNet normalisation of DeepLabV3
+RGB_MEAN, RGB_STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)   # ImageNet normalisation of U^2-Net
+U2NET_PX = 320          # px: U^2-Net input side
+U2NET_URL = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx"
+U2NET_MD5 = "60024c5c889badc19c04ad937298a77b"    # trust boundary: the downloaded weights must match
+U2NET_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "models", "u2net.onnx")
 
 
 def _longest_path(pts):
@@ -43,15 +51,37 @@ def iso_curves(tgt):
 
 
 def _outline(fg):
-    """Subject outline: closed contour of the mask padded by one pixel, stretches on the image border removed; longest piece."""
+    """Subject outline: closed contour of the mask padded by one pixel; if it runs along the image border, every stretch inside the
+    image of at least MIN_CURVE points, as open curves."""
     n = fg.shape[0]
     c = max(find_contours(np.pad(fg.astype(float), 1), 0.5), key=len) - 1
     inside = (c.min(1) > 0.5) & (c.max(1) < n - 1.5)
     if inside.all():
-        return c, True
+        return [(c, True)]
+    if inside[0] and inside[-1]:                                       # the closed contour starts inside: join its two ends
+        k = np.argmin(inside)
+        c, inside = np.roll(c, -k, 0), np.roll(inside, -k)
     pieces = np.split(np.arange(len(c)), np.flatnonzero(np.diff(inside.astype(int))) + 1)
-    best = max((p for p in pieces if inside[p[0]]), key=len)
-    return c[best], False
+    return [(c[p], False) for p in pieces if inside[p[0]] and len(p) >= MIN_CURVE]
+
+
+def _u2net(big):
+    """Salient-object probability (U2NET_PX, U2NET_PX) of an image (3, h, w) in [0, 1], row 0 at the top."""
+    import onnxruntime
+    from PIL import Image
+    if not os.path.exists(U2NET_PATH):
+        os.makedirs(os.path.dirname(U2NET_PATH), exist_ok=True)
+        urllib.request.urlretrieve(U2NET_URL, U2NET_PATH + ".part")
+        if hashlib.md5(open(U2NET_PATH + ".part", "rb").read()).hexdigest() != U2NET_MD5:
+            os.remove(U2NET_PATH + ".part")
+            raise ValueError(f"{U2NET_URL}: checksum mismatch, weights not used")
+        os.replace(U2NET_PATH + ".part", U2NET_PATH)
+    x = np.stack([np.asarray(Image.fromarray((ch * 255).astype(np.uint8)).resize((U2NET_PX, U2NET_PX), Image.BILINEAR)) / 255
+                  for ch in big])
+    x = ((x - np.array(RGB_MEAN)[:, None, None]) / np.array(RGB_STD)[:, None, None])[None].astype(np.float32)
+    sess = onnxruntime.InferenceSession(U2NET_PATH, providers=["CPUExecutionProvider"])
+    p = sess.run(None, {sess.get_inputs()[0].name: x})[0][0, 0]
+    return (p - p.min()) / max(p.max() - p.min(), 1e-9)
 
 
 def _close_loop(c, pts):
@@ -77,21 +107,18 @@ def ml_curves(path, kind, n, fill):
     import torch                                                      # heavy: only when ML contours are asked for
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     from kornia.models.dexined import DexiNed
-    from torchvision.models.segmentation import DeepLabV3_ResNet101_Weights, deeplabv3_resnet101
+    from PIL import Image
     big = load_target(path, kind, ML_PX, fill)[:, ::-1].copy()       # row 0 at the top for the networks
     x = torch.tensor(big[None] * 255, dtype=torch.float32, device=dev)
     c3 = lambda v: torch.tensor(v, device=dev)[None, :, None, None]
     with torch.no_grad():
         edge = torch.sigmoid(DexiNed(pretrained=True).eval().to(dev)(x[:, [2, 1, 0]] - c3(BGR_MEAN)))[0, 0].cpu().numpy()
-        seg = deeplabv3_resnet101(weights=DeepLabV3_ResNet101_Weights.DEFAULT).eval().to(dev)
-        fg = seg((x / 255 - c3(RGB_MEAN)) / c3(RGB_STD))["out"][0].argmax(0).cpu().numpy() > 0
     f = ML_PX // n
     edge = edge.reshape(n, f, n, f).max((1, 3))[::-1]                   # back to the target's frame
-    fg = fg.reshape(n, f, n, f).mean((1, 3))[::-1] > 0.5
-    curves, taken = [], np.zeros((n, n), bool)
-    if fg.any():
-        c, closed = _outline(fg)
-        curves.append((c, closed))
+    sal = np.asarray(Image.fromarray((_u2net(big) * 255).astype(np.uint8)).resize((n, n), Image.BILINEAR)) / 255
+    fg = sal[::-1] > 0.5
+    curves, taken = (_outline(fg) if fg.any() and not fg.all() else []), np.zeros((n, n), bool)
+    for c, _ in curves:
         taken[np.clip(np.round(c[:, 0]).astype(int), 0, n - 1), np.clip(np.round(c[:, 1]).astype(int), 0, n - 1)] = True
     return curves + chain(skeletonize(edge > EDGE_LEVEL) & ~ndimage.binary_dilation(taken, iterations=GAP))
 
