@@ -3,13 +3,13 @@ span pixels x DT, an interval at least one window."""
 import yaml
 from gwarhol.qtransform import DT
 
-# Structures mode defaults (gwarhol/structures.py): chirp_z: track significance to keep a chirp; ridge_low, ridge_high: hysteresis
+# Structures mode defaults (gwarhol/structures.py): chirp_z: track significance to keep a chirp; chirps: most CBC tracks searched; ridge_low, ridge_high: hysteresis
 # thresholds of the Sato ridge filter for glitches, in MAD above its median; min_pixels: smallest glitch; angle_step (deg) and scales (>= 1): placement grid; lambda_object: stiff
 # displacement penalty of structure pixels; object_radius (px): how far a structure pixel may land from its anchor; deform: number of
 # largest structures bent along the image's curves (the others move rigidly); contours: where those curves come from, auto (ml for
 # photos, iso for drawings) | ml (subject outline + learned edges, contours.py) | iso (the luminance iso-line).
 STRUCTURES = {"chirp_z": 6.0, "ridge_low": 3.0, "ridge_high": 6.0, "min_pixels": 50, "angle_step": 15, "scales": [1.0, 1.25, 1.5], "lambda_object": 0.1,
-              "object_radius": 2, "deform": 2,
+              "object_radius": 2, "deform": 2, "chirps": 1,
               "contours": "auto"}
 
 
@@ -30,6 +30,8 @@ def load_config(path):
         d["event_gps"], d["window"] = float(d["event_gps"]), [float(x) for x in d["window"]]
         if abs(d["window"][1] - d["window"][0] - n * DT) > 1e-6:
             raise ValueError(f"window {d['window']} spans {d['window'][1] - d['window'][0]} s; with pixels: {n} it must span {n * DT} s")
+        if "mdc" in d:                                                 # ET MDC window (data.mdc_strain)
+            d["mdc"]["signals"] = [[str(c), float(tc), float(at), float(k)] for c, tc, at, k in d["mdc"].get("signals", [])]
     else:
         d["interval"] = [float(x) for x in d["interval"]]
         if d["interval"][1] - d["interval"][0] < n * DT:

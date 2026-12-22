@@ -1,0 +1,34 @@
+# Example et_mdc: jhon_rod rebuilt from the Einstein Telescope triangle (ET1 -> R, ET2 -> G, ET3 -> B) in the ET mock data challenge
+# (gwmock, one simulated day; needs the MDC files under mdc.dir). The window is composed from MDC pieces: the noise and the glitches
+# as they are around event_gps (a Koi Fish in ET2 at -10 s), plus the 3 loudest BNS and a loud BBH of the day, cut from their
+# component files and moved so that they all merge in this window. Real waveforms and detector responses, only the merger times change.
+name: et_mdc
+input:
+  image: examples/jhon_rod/input.png
+  kind: drawing                # photo (colours kept, centre crop) | drawing (strokes made bright, padded)
+  fill: black                  # colour given to transparent pixels: white | black
+output_dir: examples/et_mdc/output
+data:
+  detectors: [ET1, ET2, ET3]   # -> R, G, B
+  source: event
+  event_gps: 1000043658.99     # 10 s after the Koi Fish glitch of ET2 (MDC GLITCH/metadata.json, SNR 199)
+  window: [-28, 4]             # s around event_gps (128 pixels of 0.25 s)
+  mdc:
+    dir: ~/MDC_ET/mdc2
+    signals:                   # [component, merger GPS in the MDC, new merger time (s from event_gps), amplitude factor]
+      - [BNS, 1000016930.3, -17, 1]   # network SNR 58 (the loudest BNS of the day)
+      - [BNS, 1000075418.8, -6, 2]    # SNR 30, doubled to be seen
+      - [BNS, 1000002618.3, 2, 2]     # SNR 29, doubled
+      - [BBH, 1000077173.2, -23, 1]   # SNR 101, 19 + 16 Msun (detector frame)
+transform:
+  q: 64
+  frange: [35, 512]            # Hz, log axis
+  pixels: 128
+  emax: 25                     # colour = sqrt(clip(E / emax, 0, 1))
+rearrange:
+  mode: structures
+  lambda: [0]
+  structures:
+    chirps: 4                  # most CBC tracks searched (3 BNS + 1 BBH)
+    deform: 4                  # the 4 largest structures bent along the drawing's lines
+    contours: ml               # U²-Net subject outline + DexiNed edges

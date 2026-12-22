@@ -64,8 +64,20 @@ python -m gwarhol examples/jhon_rod/config_deform.yaml   # writes to the config'
 python -m gwarhol.checks                                  # self-checks (no pytest)
 ```
 
-A structures-mode run takes 10-15 s once the data are local (the first download of Virgo data from GWOSC and of the two networks
-takes a few minutes, then both are cached); `mode: per_channel` with `lambda = 0.001` about 1 min.
+### Run time
+
+Wall-clock times for one 128 x 128 image (one GPU for DexiNed, 3 CPU processes for the three channels). There is nothing to compile:
+`pip install` is the only setup.
+
+| Run | Time |
+|---|---|
+| `mode: structures`, `lambda: [0]` (in use), drawing | 10 s |
+| `mode: structures`, `lambda: [0]`, photo (U²-Net + DexiNed contours) | 13-14 s |
+| `mode: per_channel`, `lambda: [0]` | 7 s |
+| `mode: per_channel`, `lambda: [0.001]` | about 1 min |
+| `mode: structures`, `lambda > 0` | over 20 min per channel (not usable) |
+| First run only: Virgo data from GWOSC, U²-Net (176 MB) and DexiNed weights | a few minutes, then cached |
+| `python -m gwarhol.checks` (all checks) | about 2 min |
 
 ## The YAML
 
@@ -95,6 +107,7 @@ rearrange:
     deform: 2                  # the largest structures bent along the image's curves; the others rigid
     contours: auto             # where the curves come from: auto (ml for photos, iso for drawings) | ml | iso
     chirp_z: 6.0               # significance of the chirp track needed to keep it
+    chirps: 1                  # most CBC tracks searched, loudest first (4 in examples/et_mdc)
     ridge_low: 3.0             # glitches: Sato ridge filter, hysteresis thresholds in MAD above its median
     ridge_high: 6.0
     min_pixels: 50             # smallest glitch
@@ -102,6 +115,25 @@ rearrange:
     scales: [1.0, 1.25, 1.5]   # scales tried (>= 1: a permutation cannot shrink a structure)
     lambda_object: 0.1         # stiff displacement penalty of structure pixels
     object_radius: 2           # px, how far a structure pixel may land from its place in the moved block
+```
+
+### Einstein Telescope mock data
+
+`examples/et_mdc/config.yaml` rebuilds jhon_rod from the ET triangle (ET1 -> R, ET2 -> G, ET3 -> B) of an ET mock data
+challenge (one simulated day made with gwmock, each component in its own files; not in the repo). A `data.mdc` block replaces the
+detector frames: the noise and glitches are taken as they are around `event_gps`, and each listed signal is cut from its component
+around its merger in the MDC and moved to a new merger time, with an amplitude factor:
+
+```yaml
+data:
+  detectors: [ET1, ET2, ET3]
+  event_gps: 1000043658.99     # 10 s after a Koi Fish glitch in ET2
+  window: [-28, 4]
+  mdc:
+    dir: ~/MDC_ET/mdc2
+    signals:                   # [component, merger GPS in the MDC, new merger time (s from event_gps), amplitude factor]
+      - [BNS, 1000016930.3, -17, 1]
+      - [BBH, 1000077173.2, -23, 1]
 ```
 
 ## Outputs

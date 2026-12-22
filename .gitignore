@@ -14,6 +14,8 @@ images/photo_face.png
 images/lying_figure.png
 # Examples: only jhon_rod and lying_figure_red are shared (public GW170817 data); portraits and old runs stay local
 examples/portrait_2/
+examples/poster_mirror/
+examples/portrait_3/
 examples/jhon_rod/output_q16/
 examples/*/output/run.log
 examples/*/output_structures/run.log

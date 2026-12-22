@@ -46,9 +46,12 @@ def track(tc, a, n, frange):
     return rc[:, 0], rc[:, 1]
 
 
-def chirp_track(src, frange):
+def chirp_track(src, frange, taken=None):
+    """Best inspiral track; pixels in taken (chirps already found) count as mean noise, so the next search finds another track."""
     n = src.shape[1]
     m = src.max(0)
+    if taken is not None:
+        m = np.where(taken, m[~taken].mean(), m)
     mu, sd = m.mean(), m.std()
     best = (-np.inf,)
     for tc in np.arange(TC_GRID[2], n * DT + TC_GRID[1], TC_GRID[2]):
@@ -64,16 +67,18 @@ def chirp_track(src, frange):
 
 
 def find_structures(src, cfg_s, frange):
-    """labels (n, n): 0 noise, 1 chirp (if found), 2... blobs; info: one dict per structure."""
+    """labels (n, n): 0 noise, 1..k chirps (up to cfg_s["chirps"], loudest first), then blobs; info: one dict per structure."""
     n = src.shape[1]
     labels, info = np.zeros((n, n), int), []
-    z, tc, a, rows, cols = chirp_track(src, frange)
-    if z > cfg_s["chirp_z"]:
+    for lab in range(1, cfg_s["chirps"] + 1):                          # several CBC tracks: one search per chirp
+        z, tc, a, rows, cols = chirp_track(src, frange, labels > 0)
+        if z <= cfg_s["chirp_z"]:
+            break
         for dr in range(-HALF_WIDTH, HALF_WIDTH + 1):
-            ok = (rows + dr >= 0) & (rows + dr < n)
-            labels[rows[ok] + dr, cols[ok]] = 1
-        info.append({"label": 1, "kind": "chirp", "t_c_s": round(float(tc), 2), "A_Hz_s38": round(float(a), 1), "z": round(float(z), 1),
-                     "pixels": int((labels == 1).sum())})
+            ok = (rows + dr >= 0) & (rows + dr < n) & (labels[np.clip(rows + dr, 0, n - 1), cols] == 0)
+            labels[rows[ok] + dr, cols[ok]] = lab
+        info.append({"label": lab, "kind": "chirp", "t_c_s": round(float(tc), 2), "A_Hz_s38": round(float(a), 1), "z": round(float(z), 1),
+                     "pixels": int((labels == lab).sum())})
     r = sato(src.max(0), sigmas=RIDGE_SIGMAS, black_ridges=False)
     med = np.median(r)
     mad = MAD_GAUSS * np.median(np.abs(r - med))

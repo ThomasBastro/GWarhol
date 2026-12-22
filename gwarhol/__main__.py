@@ -4,7 +4,7 @@ import os
 import sys
 import numpy as np
 from gwarhol.config import load_config
-from gwarhol.data import strain
+from gwarhol.data import mdc_strain, strain
 from gwarhol.image import load_target
 from gwarhol.qtransform import DT, colour_map, equalise
 from gwarhol.report import write
@@ -25,7 +25,7 @@ else:
     gps0, gps1 = d["interval"]
 maps, sources = [], {}
 for det in d["detectors"]:
-    ts, sources[det] = strain(det, gps0 - PAD, gps1 + PAD)
+    ts, sources[det] = mdc_strain(det, gps0 - PAD, gps1 + PAD, d["mdc"], d["event_gps"]) if "mdc" in d else strain(det, gps0 - PAD, gps1 + PAD)
     maps.append(colour_map(ts, gps0, gps1, cfg["transform"]))
     print(f"{det}: {sources[det]}", flush=True)
 maps += [np.zeros_like(maps[0])] * (3 - len(maps))                   # fewer than three detectors: empty channels

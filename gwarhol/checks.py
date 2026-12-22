@@ -207,7 +207,7 @@ def check_sort_ties_random():
 
 
 S_CFG = {"chirp_z": 6.0, "ridge_low": 3.0, "ridge_high": 6.0, "min_pixels": 50, "angle_step": 15, "scales": [1.0, 1.25, 1.5], "lambda_object": 0.1,
-         "object_radius": 2, "deform": 0}
+         "object_radius": 2, "deform": 0, "chirps": 1}
 
 
 def _track_image(tc=25.0, a=135.0):
@@ -495,6 +495,41 @@ def check_outline_pieces():
     fg = np.zeros((128, 128), bool); fg[50:70, :] = True
     pieces = _outline(fg)
     assert len(pieces) == 2 and all(len(c) > 100 and not closed for c, closed in pieces), [len(c) for c, _ in pieces]
+
+
+
+def check_mdc_signals():
+    """ET MDC window: without signals the strain is NOISE + GLITCH as stored; a signal moved to `at` s from the event adds exactly its
+    component's strain from around its MDC merger, times its amplitude factor (needs ~/MDC_ET/mdc2)."""
+    from gwarhol.data import mdc_read, mdc_strain
+    ev, a, b = 1000043658.99, 1000043600, 1000043700
+    base = {"dir": "~/MDC_ET/mdc2", "signals": []}
+    x0, src = mdc_strain("ET2", a, b, base, ev)
+    assert x0.sample_rate.value == 4096 and x0.t0.value == a and x0.duration.value == b - a and "MDC" in src
+    assert np.array_equal(x0.value, mdc_read(base["dir"], "NOISE", "ET2", a, b) + mdc_read(base["dir"], "GLITCH", "ET2", a, b))
+    tc, at = 1000016930.3, -17.0
+    x1, _ = mdc_strain("ET2", a, b, {**base, "signals": [["BNS", tc, at, 2.0]]}, ev)
+    shift = round((ev + at - tc) * 4096)                     # samples
+    full = mdc_read(base["dir"], "BNS", "ET2", a - 30 - int(ev + at - tc), b + 30 - int(ev + at - tc))
+    s0 = a * 4096 - shift - (a - 30 - int(ev + at - tc)) * 4096
+    assert np.allclose(x1.value - x0.value, 2.0 * full[s0:s0 + (b - a) * 4096], rtol=0, atol=1e-30)
+    assert np.abs(x1.value - x0.value).max() > 0
+
+
+
+def check_several_chirps():
+    """Two CBC tracks (merging at 12 s and 28 s): with chirps: 2 both are found as chirps (labels 1, 2), each on its own track;
+    with chirps: 1 only the louder one."""
+    from gwarhol.structures import find_structures, track
+    src = _track_image(28.0, 135.0)
+    r2, c2 = track(12.0, 120.0, 128, [35, 512])
+    src[0, r2, c2] = 0.7
+    labels, info = find_structures(src, {**S_CFG, "chirps": 2}, [35, 512])
+    chirps = [i for i in info if i["kind"] == "chirp"]
+    assert [i["label"] for i in chirps] == [1, 2] and sorted(round(i["t_c_s"]) for i in chirps) == [12, 28], info
+    assert (labels[r2, c2] > 0).mean() > 0.9 and len(set(labels[r2, c2][labels[r2, c2] > 0])) == 1, info
+    labels, info = find_structures(src, {**S_CFG, "chirps": 1}, [35, 512])
+    assert [round(i["t_c_s"]) for i in info if i["kind"] == "chirp"] == [28], info
 
 
 if __name__ == "__main__":
