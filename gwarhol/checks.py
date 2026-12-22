@@ -163,7 +163,9 @@ def check_joint():
     at 32 x 32 with a radius covering the grid it reaches the dense 3D optimum."""
     from scipy.optimize import linear_sum_assignment
     from gwarhol.image import load_target
+    from gwarhol import solve
     from gwarhol.solve import apply, solve_joint
+    k0, solve.CANDIDATES_K = solve.CANDIDATES_K, 10 ** 9              # exactness of the joint cost; pruning: check_pruned_match
     s, t = _src(32), load_target(_photo(), "photo", 32)
     assert (solve_joint(s, s, 0.001)[0] == np.arange(32 ** 2)).all()
     perms = solve_joint(s, t, 0.001)
@@ -174,6 +176,7 @@ def check_joint():
     r, k = linear_sum_assignment(cost)
     got = cost[np.arange(32 ** 2), perms[0]].sum()
     assert got <= cost[r, k].sum() * (1 + 1e-4), (got, cost[r, k].sum())
+    solve.CANDIDATES_K = k0
 
 
 def check_drawing_fill_pad():
@@ -364,6 +367,41 @@ def check_animation_together():
     from gwarhol.animate import block_times
     t = block_times(3)
     assert all(t[k + 1][0] < t[k][1] for k in range(2)), t
+
+
+
+def check_gwosc_cache():
+    """A cached download covering the span is read back (sliced, no network) and named as the source."""
+    from gwpy.timeseries import TimeSeries
+    from gwarhol import data
+    data.CACHE = f"{TMP}/gwarhol_cache"
+    os.makedirs(data.CACHE, exist_ok=True)
+    x = np.arange(100 * 4096, dtype=float)
+    TimeSeries(x, t0=1000, sample_rate=4096).write(f"{data.CACHE}/X1_1000-1100.hdf5", path="strain", overwrite=True)
+    ts, src = data.strain("X1", 1010.2, 1019.5)
+    assert "cache" in src and ts.t0.value == 1010 and len(ts) == 10 * 4096 and ts.value[0] == 10 * 4096, (src, ts.t0)
+
+
+
+def check_pruned_match():
+    """Matching on the k cheapest candidates per source and per target: a permutation, at the full optimum when k covers every
+    candidate, near it when k is small; an infeasible pruning falls back to the full candidate list."""
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import min_weight_full_bipartite_matching
+    from gwarhol.solve import _match
+    rng = np.random.default_rng(4)
+    n = 24
+    q = np.repeat(np.arange(n * n), 40)
+    off = np.concatenate([np.r_[0, rng.choice(np.r_[-60:0, 1:61], 39, replace=False)] for _ in range(n * n)])
+    p = (q + off) % (n * n)                                          # distinct candidates, identity among them: feasible
+    w = rng.integers(1, 10 ** 6, q.size)
+    cost = lambda perm: csr_matrix((w, (q, p)), shape=(n * n, n * n))[np.arange(n * n), perm].sum()
+    full = cost(min_weight_full_bipartite_matching(csr_matrix((w, (q, p)), shape=(n * n, n * n)))[1])
+    for k, tol in ((10 ** 6, 0), (16, 0.05)):
+        perm = _match(q, p, w, n * n, k)
+        assert (np.bincount(perm, minlength=n * n) == 1).all() and cost(perm) <= full * (1 + tol), (k, cost(perm), full)
+    q2, p2 = np.array([0, 1, 1]), np.array([0, 0, 1])                 # k = 1 keeps (0, 0) and (1, 0): no perfect matching
+    assert (_match(q2, p2, np.array([1, 1, 5]), 2, 1) == [0, 1]).all()
 
 
 if __name__ == "__main__":

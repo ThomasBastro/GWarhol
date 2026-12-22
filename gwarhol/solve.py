@@ -10,6 +10,7 @@ from scipy.sparse.csgraph import min_weight_full_bipartite_matching
 COST_UNIT = 1e-6        # (colour units)^2: costs rounded to integers of this size
 RADIUS_REF, LAMBDA_REF = 24, 0.003   # px: exact to 0.1 % at lambda 0.003 (largest move 17.7 px, archived tune_radius.log)
 TIE_SEED = 0            # seed of the random tie-breaking of the lambda = 0 sort
+CANDIDATES_K = 128      # candidates kept per source and per target before the sparse matching (_match)
 RADIUS_MAX = 40         # px: cap of the radius, reached for lambda < 0.0011; shortcut: moves limited to 40 px (share of pixels at
                         # the cap in run.json: 0, 0, 0.3 % at lambda 0.001, 0.0005, 0.0002 on the GW170817 portrait)
 
@@ -38,9 +39,8 @@ def solve_one(s, t, lam):
                 p = q + dy * n + dx
                 rows.append(q), cols.append(p)
                 data.append(((s[p] - t[q]) ** 2).sum(1) + (lam * (dy * dy + dx * dx)) ** 2 + 1)     # +1: explicit zeros are dropped
-    c = csr_matrix((np.round(np.concatenate(data) / COST_UNIT).astype(np.int64), (np.concatenate(rows), np.concatenate(cols))),
-                   shape=(n * n, n * n))
-    return min_weight_full_bipartite_matching(c)[1]
+    q, p = np.concatenate(rows), np.concatenate(cols)
+    return _match(q, p, np.round(np.concatenate(data) / COST_UNIT).astype(np.int64), n * n, base=q == p)
 
 
 def solve_channels(src, tgt, lam):
@@ -77,6 +77,25 @@ def fidelity(out, tgt):
     return float(a @ t / den) if den > 1e-12 else 0.0
 
 
+def _match(q, p, w, size, k=None, base=None):
+    """Min-cost perfect matching (rows q = targets, columns p = sources, integer costs w) on the k cheapest candidates per source and
+    per target (k = CANDIDATES_K: 5x faster at 128 x 128, lambda = 0.001, cost 3e-5 above the optimum on GW170817 L1 -> jhon_rod;
+    3.6 % on iid random colours, the worst case); the full list if the pruned one
+    has no perfect matching. base: candidates always kept (each pixel at its anchor: without them the pruned matching can take far
+    longer than the full one on noise-like inputs). -> perm (size,): perm[q] = p."""
+    k = CANDIDATES_K if k is None else k
+    keep = np.zeros(len(w), bool) if base is None else base.copy()
+    for key in (q, p):
+        o = np.lexsort((w, key))
+        first = np.searchsorted(key[o], np.arange(size))
+        rank = np.arange(len(w)) - np.repeat(first, np.diff(np.append(first, len(w))))
+        keep[o[rank < k]] = True
+    try:
+        return min_weight_full_bipartite_matching(csr_matrix((w[keep], (q[keep], p[keep])), shape=(size, size)))[1]
+    except ValueError:
+        return min_weight_full_bipartite_matching(csr_matrix((w, (q, p)), shape=(size, size)))[1]
+
+
 def _disc(r):
     return [(dy, dx) for dy in range(-r, r + 1) for dx in range(-r, r + 1) if dy * dy + dx * dx <= r * r]
 
@@ -102,8 +121,8 @@ def solve_anchored(s, t, anchors, stiff, lam, lam_obj, r_obj):
         return perm
     q, p, w = (np.concatenate(x) for x in zip(_pairs(s, t, anchors, stiff, lam_obj, r_obj, n),
                                                _pairs(s, t, anchors, ~stiff, lam, radius_for(lam), n)))
-    c = csr_matrix((w, (q, p)), shape=(n * n, n * n))
-    return min_weight_full_bipartite_matching(c)[1]
+    ar = np.clip(np.round(anchors).astype(int), 0, n - 1)
+    return _match(q, p, w, n * n, base=q == ar[p, 0] * n + ar[p, 1])
 
 
 def _pairs(s, t, anchors, group, l, r, n):
