@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo.svg" width="160" alt="GWarhol logo"></p>
+<p align="center"><img src="docs/logo.png" width="100%" alt="GWarhol logo"></p>
 
 # GWarhol
 
