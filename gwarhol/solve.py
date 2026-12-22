@@ -75,3 +75,47 @@ def fidelity(out, tgt):
     a, t = a - a.mean(), t - t.mean()
     den = np.linalg.norm(a) * np.linalg.norm(t)
     return float(a @ t / den) if den > 1e-12 else 0.0
+
+
+def _disc(r):
+    return [(dy, dx) for dy in range(-r, r + 1) for dx in range(-r, r + 1) if dy * dy + dx * dx <= r * r]
+
+
+def solve_anchored(s, t, anchors, stiff, lam, lam_obj, r_obj):
+    """Structures mode, one channel: s, t (n, n); anchors (n^2, 2) where each source pixel should land; stiff (n^2,) bool marks
+    structure pixels (penalty lam_obj, within r_obj px of their anchor), the others are noise (penalty lam, within radius_for(lam))
+    -> perm (n^2,): perm[q] = source p. Cost (s_p - t_q)^2 + (lam_p |a_p - q|^2)^2, as solve_one with a_p in place of p.
+    lam = 0: structure pixels matched first among the places near their anchors, then the noise sorted into the free places (exact
+    for the noise; fast, where lam > 0 needs long chains of noise moves when a structure travels far)."""
+    n = s.shape[-1]
+    s, t = s.ravel().astype(np.float64), t.ravel().astype(np.float64)
+    if lam == 0:
+        q, p, w = _pairs(s, t, anchors, stiff, lam_obj, r_obj, n)
+        q_all, qi = np.unique(q, return_inverse=True)
+        p_all, pi = np.unique(p, return_inverse=True)
+        qm, pm = min_weight_full_bipartite_matching(csr_matrix((w, (qi, pi)), shape=(len(q_all), len(p_all))))
+        perm = np.full(n * n, -1, np.int64)
+        perm[q_all[qm]] = p_all[pm]
+        free, noise = np.flatnonzero(perm < 0), np.flatnonzero(~stiff)
+        tie = np.random.default_rng(TIE_SEED).random(len(free))
+        perm[free[np.lexsort((tie, t[free]))]] = noise[np.argsort(s[noise], kind="stable")]
+        return perm
+    q, p, w = (np.concatenate(x) for x in zip(_pairs(s, t, anchors, stiff, lam_obj, r_obj, n),
+                                               _pairs(s, t, anchors, ~stiff, lam, radius_for(lam), n)))
+    c = csr_matrix((w, (q, p)), shape=(n * n, n * n))
+    return min_weight_full_bipartite_matching(c)[1]
+
+
+def _pairs(s, t, anchors, group, l, r, n):
+    """Candidate (q, p, integer cost) for the source pixels in group: places within r px of their anchors."""
+    rows, cols, data = [], [], []
+    p = np.flatnonzero(group)
+    a = anchors[p]
+    c = np.round(a).astype(int)
+    for dy, dx in _disc(r):
+        qy, qx = c[:, 0] + dy, c[:, 1] + dx
+        ok = (qy >= 0) & (qy < n) & (qx >= 0) & (qx < n)
+        q = qy[ok] * n + qx[ok]
+        rows.append(q), cols.append(p[ok])
+        data.append((s[p[ok]] - t[q]) ** 2 + (l * ((qy[ok] - a[ok, 0]) ** 2 + (qx[ok] - a[ok, 1]) ** 2)) ** 2 + 1)
+    return np.concatenate(rows), np.concatenate(cols), np.round(np.concatenate(data) / COST_UNIT).astype(np.int64)

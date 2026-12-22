@@ -15,3 +15,4 @@ images/lying_figure.png
 examples/portrait_2/
 examples/jhon_rod/output_q16/
 examples/*/output/run.log
+examples/*/output_structures/run.log

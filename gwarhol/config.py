@@ -3,6 +3,12 @@ span pixels x DT, an interval at least one window."""
 import yaml
 from gwarhol.qtransform import DT
 
+# Structures mode defaults (gwarhol/structures.py): chirp_z: track significance to keep a chirp; level: colour (0-1) above which a
+# blob (glitch) starts; min_pixels: smallest blob; angle_step (deg) and scales (>= 1): placement grid; lambda_object: stiff
+# displacement penalty of structure pixels; object_radius (px): how far a structure pixel may land from its anchor.
+STRUCTURES = {"chirp_z": 6.0, "level": 0.6, "min_pixels": 30, "angle_step": 15, "scales": [1.0, 1.25, 1.5], "lambda_object": 0.1,
+              "object_radius": 2}
+
 
 def load_config(path):
     c = yaml.safe_load(open(path))
@@ -13,6 +19,8 @@ def load_config(path):
     r["mode"] = r.get("mode", "per_channel")
     if r["mode"] == "joint" and 0 in r["lambda"]:
         raise ValueError("joint mode needs lambda > 0 (lambda = 0 is a full 3D assignment, too large at 128 x 128)")
+    if r["mode"] == "structures":
+        r["structures"] = {**STRUCTURES, **r.get("structures", {})}
     n = t["pixels"]
     if d["source"] == "event":
         d["event_gps"], d["window"] = float(d["event_gps"]), [float(x) for x in d["window"]]

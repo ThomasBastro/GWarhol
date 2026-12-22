@@ -8,7 +8,8 @@ from gwarhol.data import strain
 from gwarhol.image import load_target
 from gwarhol.qtransform import DT, colour_map
 from gwarhol.report import write
-from gwarhol.solve import apply, fidelity, solve_channels, solve_joint, solve_one
+from gwarhol.solve import apply, fidelity, solve_anchored, solve_channels, solve_joint, solve_one
+from gwarhol.structures import find_structures, place
 
 PAD = 256               # s: strain read on each side of the span (whitening ASD, Q-transform edges)
 STRIDE = 4              # columns (1 s) between candidate windows in interval mode
@@ -40,5 +41,22 @@ w0 = gps0 + c0 * DT
 ref = d.get("event_gps", w0)
 info = {"sources": sources, "window_gps": [w0, w0 + n * DT], "event_gps": d.get("event_gps"),
         "time_axis": (w0 - ref, w0 + n * DT - ref), "time_label": "time from event (s)" if "event_gps" in d else "time from window start (s)"}
-solver = solve_joint if cfg["rearrange"]["mode"] == "joint" else solve_channels
-write(cfg, tgt, src, [(lam, solver(src, tgt, lam)) for lam in cfg["rearrange"]["lambda"]], info)
+r = cfg["rearrange"]
+if r["mode"] == "structures":                                         # rigid structures, one transform for all channels
+    from multiprocessing import Pool
+    st = r["structures"]
+    labels, info["structures"] = find_structures(src, st, cfg["transform"]["frange"])
+    anchors, transforms = place(src, tgt, labels, st)
+    for s_, tr in zip(sorted(info["structures"], key=lambda x: x["label"]), sorted(transforms, key=lambda x: x["label"])):
+        s_.update(tr)
+    print("structures:", info["structures"], flush=True)
+    stiff = labels.ravel() > 0
+    solved = []
+    for lam in r["lambda"]:
+        with Pool(3) as pool:
+            solved.append((lam, pool.starmap(solve_anchored, [(src[k], tgt[k], anchors, stiff, lam, st["lambda_object"],
+                                                                st["object_radius"]) for k in range(3)])))
+else:
+    solver = solve_joint if r["mode"] == "joint" else solve_channels
+    solved = [(lam, solver(src, tgt, lam)) for lam in r["lambda"]]
+write(cfg, tgt, src, solved, info)
