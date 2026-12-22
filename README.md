@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.svg" width="160" alt="GWarhol logo"></p>
+
 # GWarhol
 
 Pop-art portraits made of gravitational-wave data. GWarhol rebuilds an input image (a photo or a drawing) from the pixels of the
