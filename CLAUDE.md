@@ -6,7 +6,8 @@ GWarhol rebuilds an input image from the pixels of gravitational-wave Q-transfor
 
 **The method in use is structures mode** (`rearrange.mode: structures`, `gwarhol/structures.py`): the chirp and the glitches are kept
 whole and moved as blocks (one rotation, translation and scale >= 1 for all channels), the `deform` largest ones bent along the
-image's main contour, then the noise pixels sorted into the free places (`lambda: [0]`). The reference config is
+image's curves (`gwarhol/contours.py`: iso-line for drawings; DeepLabV3 outline + DexiNed edges for photos), then the noise pixels
+sorted into the free places (`lambda: [0]`). The reference config is
 `examples/jhon_rod/config_deform.yaml`. `per_channel` and `joint` (plain obamify-style assignment) are kept for comparison.
 
 ## Commands
@@ -22,17 +23,21 @@ python -m gwarhol.checks joint exif                       # only check_joint and
 
 - Running an example config overwrites its tracked output folder (`examples/*/output*/`). For a quick end-to-end test, use a copy of a config with another `output_dir` and `lambda: [0]` (instant sort; `lambda > 0` takes minutes).
 - The full check run stops at the first failure. `local_data` fails without the local frames under `/mnt/Storage` (see `FRAMES` in `gwarhol/data.py`), hiding every check after it: name the checks to run instead. `outputs` needs at least one earlier run in `results/`.
-- `solve_permutation` takes about 3 minutes, the others seconds. To run checks in parallel processes, give each its own `TMPDIR`: several write the same temporary file names.
+- `solve_permutation` takes about 1 minute, the others seconds (the whole run about 2 minutes). `ml_curves` downloads DexiNed and
+  DeepLabV3 weights on first use and needs `torch`, `torchvision`, `kornia`. To run checks in parallel processes, give each its own `TMPDIR`: several write the same temporary file names.
 
 ## Architecture
 
 `gwarhol/__main__.py` is a flat script that wires the pipeline:
 
-`config.load_config` → `image.load_target` (target) and, per detector, `data.strain` → `qtransform.colour_map` (source) → permutations → `report.write` (PNGs, GIF through `animate`, npz, `run.json`)
+`config.load_config` → `image.load_target` (target) and, per detector, `data.strain` (local frames, else GWOSC, cached in
+`data/gwosc_cache`) → `qtransform.colour_map` → `qtransform.equalise` (source colours; structures are detected before it, on the
+energy scale) → permutations → `report.write` (PNGs, GIF through `animate`, npz, `run.json`)
 
 Permutations, structures mode (in use): `structures.find_structures` (chirp by a search over the inspiral track f = A (t_c - t)^(-3/8),
 glitches by a Sato ridge filter with hysteresis) → `structures.place` (anchors: where each source pixel should land; rigid placement
-by FFT cross-correlation, the `deform` largest bent along the main contour) → `solve.solve_anchored`, the three channels in parallel.
+by FFT cross-correlation, the `deform` largest bent along the best of the curves from `contours.py`, squeezed if longer, rigid if no
+curve fits) → `solve.solve_anchored`, the three channels in parallel.
 Its defaults are `STRUCTURES` in `gwarhol/config.py`. Other modes: `solve.solve_channels` or `solve_joint`.
 
 Conventions shared by all modules:
@@ -46,6 +51,9 @@ Solver details that are easy to break (`gwarhol/solve.py`):
 
 - Costs are rounded to integers because float ties made scipy's matching hang, and `+ 1` is added because explicit zeros are dropped from the sparse matrix.
 - `lambda = 0` is a separate path, a sort with seeded random tie-breaking (otherwise flat backgrounds become a gradient). It is per-channel only; the config rejects it in joint mode.
+- `lambda > 0` matchings keep only the `CANDIDATES_K` = 128 cheapest candidates per pixel plus the in-place ones (`_match`; 5x faster,
+  near-optimal on real data; the in-place candidates matter: without them the pruned matching can be slower than the full one). In
+  structures mode `lambda > 0` is still unusable (over 20 min per channel).
 - Moves are limited to `radius_for(lambda)`, capped at `RADIUS_MAX` = 40 px. Solve time grows with the radius, so small non-zero `lambda` is the slowest case. `share_at_radius_cap` in `run.json` shows whether the limit matters.
 
 To add a check, define a `check_<name>` function in `gwarhol/checks.py`; it is found by name.
