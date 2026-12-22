@@ -203,7 +203,7 @@ def check_sort_ties_random():
     assert abs(np.corrcoef(rows, out[0][bg])[0, 1]) < 0.1, np.corrcoef(rows, out[0][bg])[0, 1]
 
 
-S_CFG = {"chirp_z": 6.0, "level": 0.6, "min_pixels": 30, "angle_step": 15, "scales": [1.0, 1.25, 1.5], "lambda_object": 0.1,
+S_CFG = {"chirp_z": 6.0, "ridge_low": 3.0, "ridge_high": 6.0, "min_pixels": 50, "angle_step": 15, "scales": [1.0, 1.25, 1.5], "lambda_object": 0.1,
          "object_radius": 2}
 
 
@@ -307,6 +307,37 @@ def check_anchored_sort():
     q = where[~stiff]
     s_, t_ = src[0].ravel()[~stiff], tgt[0].ravel()[q]
     assert (np.diff(s_[np.lexsort((s_, t_))]) >= 0).all()             # lexsort: some target values tie in float32
+
+
+
+def check_ridge_glitch():
+    """A faint thin glitch (0.5, under any plain colour threshold that the noise does not cross) is found by the Sato ridge filter."""
+    from gwarhol.structures import find_structures
+    src = np.clip(0.3 + 0.05 * np.random.default_rng(3).normal(size=(3, 128, 128)), 0, 1).astype(np.float32)
+    src[1, 30:90, 100:102] = 0.5
+    labels, info = find_structures(src, S_CFG, [35, 512])
+    g = labels[30:90, 100:102]
+    assert [i["kind"] for i in info] == ["blob"] and (g > 0).mean() > 0.8, info
+
+
+def check_animation_blocks():
+    """Structures fly as rigid blocks: half-way through a block's flight, the distances between its pixels are those of the source
+    (up to the 2 px each pixel may land from its anchor, and rounding); first frame = source, last = output."""
+    from gwarhol.animate import frames, positions
+    from gwarhol.solve import apply, solve_anchored
+    from gwarhol.structures import place
+    src, tgt, labels = _object_case(90)
+    anchors, tr = place(src, tgt, labels, {**S_CFG, "angle_step": 90, "scales": [1.0]})
+    perms = [solve_anchored(src[k], tgt[k], anchors, labels.ravel() > 0, 0, 0.1, 2) for k in range(3)]
+    blocks = (labels.ravel(), tr)
+    f = frames(src, perms, blocks)
+    assert (f[0][::4, ::4] == (src.transpose(1, 2, 0)[::-1] * 255).round().astype(np.uint8)).all()
+    assert (f[-1][::4, ::4] == (apply(src, perms).transpose(1, 2, 0)[::-1] * 255).round().astype(np.uint8)).all()
+    obj = np.flatnonzero(labels.ravel())
+    pos = positions(perms[0], 128, blocks, 0.5, 1)                   # (n^2, 2) source-pixel positions half-way through block 1
+    d = lambda x: np.hypot(*(x[:, None, :] - x[None, :, :]).transpose(2, 0, 1))
+    orig = np.stack(np.divmod(obj, 128), 1).astype(float)
+    assert np.abs(d(pos[obj]) - d(orig)).max() <= 4 + 1e-9
 
 
 if __name__ == "__main__":

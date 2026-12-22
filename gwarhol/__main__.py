@@ -49,6 +49,7 @@ if r["mode"] == "structures":                                         # rigid st
     anchors, transforms = place(src, tgt, labels, st)
     for s_, tr in zip(sorted(info["structures"], key=lambda x: x["label"]), sorted(transforms, key=lambda x: x["label"])):
         s_.update(tr)
+    info["blocks"] = (labels.ravel(), transforms)                     # the GIF flies each structure as one block
     print("structures:", info["structures"], flush=True)
     stiff = labels.ravel() > 0
     solved = []

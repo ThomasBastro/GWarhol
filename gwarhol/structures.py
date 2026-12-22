@@ -1,11 +1,13 @@
 """Structures of a Q-transform window that move as rigid blocks (structures mode, spec 2026-12-22-gwarhol-structures-design.md).
 Chirp: the compact-binary track f = A tau^(-3/8), tau = t_c - t (leading-order inspiral; A = 134 Hz s^3/8 (1.21 Msun / Mc)^(5/8)),
-the (t_c, A) maximising the mean colour along it; kept if its significance z exceeds chirp_z. Blobs (glitches): smoothed colour above
-`level`, connected components of at least `min_pixels`, outside the chirp. Placement: per structure, the rotation, scale (>= 1: a
+the (t_c, A) maximising the mean colour along it; kept if its significance z exceeds chirp_z (a matched filter: the ridge filters below
+break the faint chirp into pieces). Blobs (glitches): Sato ridge filter (Sato et al. 1998, scikit-image) with a hysteresis threshold
+at median + ridge_low / ridge_high MAD of the filter output, connected components of at least `min_pixels`, outside the chirp. Placement: per structure, the rotation, scale (>= 1: a
 permutation cannot shrink a structure) and translation minimising the mean squared colour difference with the target, by FFT
 cross-correlation (one transform for all channels)."""
 import numpy as np
 from scipy import ndimage
+from skimage.filters import apply_hysteresis_threshold, sato
 from scipy.signal import correlate
 from gwarhol.qtransform import DT
 
@@ -14,7 +16,8 @@ TC_GRID = (0, 4, DT)    # s: t_c from the window start to 4 s after its end, ste
 A_GRID = (30, 600, 120) # Hz s^3/8: log grid of A
 SUB = 8                 # time samples per column along a track (steep end near t_c)
 HALF_WIDTH = 1          # rows on each side of the track included in the chirp structure
-BLOB_SMOOTH = 1         # px: Gaussian smoothing before the blob threshold
+RIDGE_SIGMAS = (1, 2)   # px: Sato filter scales (glitch widths of 2-4 px)
+MAD_GAUSS = 1.4826      # MAD -> standard deviation for Gaussian noise
 OVERLAP = 1e3           # cost per pixel overlapping an already placed structure
 
 
@@ -39,8 +42,10 @@ def chirp_track(src, frange):
     for tc in np.arange(TC_GRID[2], n * DT + TC_GRID[1], TC_GRID[2]):
         for a in np.geomspace(*A_GRID):
             rows, cols = track(tc, a, n, frange)
-            if len(np.unique(cols)) >= 20:
-                z = (m[rows, cols].mean() - mu) / sd * np.sqrt(len(rows))
+            uc, ci = np.unique(cols, return_inverse=True)
+            if len(uc) >= 20:                                        # columns weighted equally: a short vertical glitch is no chirp
+                col_mean = np.bincount(ci, m[rows, cols]) / np.bincount(ci)
+                z = (col_mean.mean() - mu) / sd * np.sqrt(len(uc))
                 if z > best[0]:
                     best = (z, tc, a, rows, cols)
     return best
@@ -57,7 +62,11 @@ def find_structures(src, cfg_s, frange):
             labels[rows[ok] + dr, cols[ok]] = 1
         info.append({"label": 1, "kind": "chirp", "t_c_s": round(float(tc), 2), "A_Hz_s38": round(float(a), 1), "z": round(float(z), 1),
                      "pixels": int((labels == 1).sum())})
-    blob, k = ndimage.label((ndimage.gaussian_filter(src.max(0), BLOB_SMOOTH) > cfg_s["level"]) & (labels == 0))
+    r = sato(src.max(0), sigmas=RIDGE_SIGMAS, black_ridges=False)
+    med = np.median(r)
+    mad = MAD_GAUSS * np.median(np.abs(r - med))
+    ridge = apply_hysteresis_threshold(r, med + cfg_s["ridge_low"] * mad, med + cfg_s["ridge_high"] * mad)
+    blob, k = ndimage.label(ridge & (labels == 0))
     sizes = np.bincount(blob.ravel())
     for c in np.argsort(sizes[1:])[::-1] + 1:
         if sizes[c] >= cfg_s["min_pixels"]:
@@ -105,6 +114,6 @@ def place(src, tgt, labels, cfg_s):
         _, ang, s, a, m1, (i, j) = best
         anchors[idx] = a
         occupied[i:i + m1.shape[0], j:j + m1.shape[1]] += ndimage.binary_dilation(m1 > 0)
-        transforms.append({"label": int(k), "angle_deg": int(ang), "scale": float(s),
-                           "shift_px": [round(float(x), 1) for x in a.mean(0) - cen]})
+        transforms.append({"label": int(k), "angle_deg": int(ang), "scale": float(s), "centre_px": [round(float(x), 2) for x in cen],
+                           "shift_px": [round(float(x), 2) for x in a.mean(0) - cen]})
     return anchors, transforms

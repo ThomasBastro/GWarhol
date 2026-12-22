@@ -40,7 +40,9 @@ Animations: `examples/*/output/anim_*.gif`.
 
 **Structures mode** (`config_structures.yaml`, outputs in `output_structures/`): the chirp and the glitches are kept whole. Each one
 is moved as a rigid block (rotation, translation, scale >= 1; the same transform in every channel) to where it best fits the image,
-and the remaining noise pixels are sorted into the free places (`lambda = 0`).
+and the remaining noise pixels are sorted into the free places (`lambda = 0`). The chirp is found by a search over the inspiral
+track f = A (t_c - t)^(-3/8) (a matched filter: ridge filters break the faint chirp into pieces), the glitches by a Sato ridge filter
+with a hysteresis threshold. In the GIF the noise flies first, then each structure in turn, whole, turning on its way.
 
 ![jhon_rod structures](examples/jhon_rod/output_structures/summary.png)
 ![lying_figure_red structures](examples/lying_figure_red/output_structures/summary.png)
@@ -71,8 +73,9 @@ rearrange:
   lambda: [0.001, 0.0005, 0.0002]   # one output per value; 0 = pure sort (not joint; ties broken at random)
   # structures:                # structures mode only; defaults shown
   #   chirp_z: 6.0             # significance of the chirp track f = A (t_c - t)^(-3/8) needed to keep it as a structure
-  #   level: 0.6               # colour (0-1) above which a glitch blob starts
-  #   min_pixels: 30           # smallest glitch blob
+  #   ridge_low: 3.0           # glitches: Sato ridge filter (scikit-image), hysteresis thresholds in MAD above its median
+  #   ridge_high: 6.0
+  #   min_pixels: 50           # smallest glitch
   #   angle_step: 15           # deg, rotations tried
   #   scales: [1.0, 1.25, 1.5] # scales tried (>= 1: a permutation cannot shrink a structure)
   #   lambda_object: 0.1       # stiff displacement penalty of structure pixels

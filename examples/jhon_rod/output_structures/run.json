@@ -36,8 +36,9 @@
    ],
    "structures": {
     "chirp_z": 6.0,
-    "level": 0.6,
-    "min_pixels": 30,
+    "ridge_low": 3.0,
+    "ridge_high": 6.0,
+    "min_pixels": 50,
     "angle_step": 15,
     "scales": [
      1.0,
@@ -66,65 +67,55 @@
    "kind": "chirp",
    "t_c_s": 28.0,
    "A_Hz_s38": 135.9,
-   "z": 17.2,
+   "z": 9.9,
    "pixels": 428,
    "angle_deg": 90,
    "scale": 1.0,
+   "centre_px": [
+    29.48,
+    63.04
+   ],
    "shift_px": [
-    20.5,
-    -17.0
+    20.52,
+    -17.04
    ]
   },
   {
    "label": 2,
    "kind": "blob",
-   "pixels": 318,
+   "pixels": 243,
    "angle_deg": 15,
    "scale": 1.0,
+   "centre_px": [
+    25.2,
+    107.3
+   ],
    "shift_px": [
-    31.9,
-    -37.6
+    31.8,
+    -37.3
    ]
   },
   {
    "label": 3,
    "kind": "blob",
-   "pixels": 182,
+   "pixels": 113,
    "angle_deg": 30,
    "scale": 1.0,
+   "centre_px": [
+    95.55,
+    107.34
+   ],
    "shift_px": [
-    6.0,
-    -57.4
-   ]
-  },
-  {
-   "label": 4,
-   "kind": "blob",
-   "pixels": 53,
-   "angle_deg": 15,
-   "scale": 1.25,
-   "shift_px": [
-    33.7,
-    -40.1
-   ]
-  },
-  {
-   "label": 5,
-   "kind": "blob",
-   "pixels": 44,
-   "angle_deg": 0,
-   "scale": 1.25,
-   "shift_px": [
-    -68.5,
-    -29.9
+    4.45,
+    -58.34
    ]
   }
  ],
  "results": [
   {
    "lambda": 0.0,
-   "r": 0.848,
-   "mean_move_px": 66.45,
+   "r": 0.8726,
+   "mean_move_px": 66.25,
    "share_at_radius_cap": 0.0
   }
  ]
