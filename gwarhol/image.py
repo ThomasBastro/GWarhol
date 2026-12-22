@@ -1,6 +1,7 @@
 """Input image -> target (3, n, n) in [0, 1], row 0 at the bottom (lowest frequency).
 photo: RGB, centre square crop, resized, one 1-99 % stretch over all channels (keeps the colour balance).
-drawing: grey distance to the background (median of the border), so strokes are bright whatever their colour, in all three channels."""
+drawing: padded to a square, grey distance to the background (median of the border), so strokes are bright whatever their
+colour, in all three channels."""
 import numpy as np
 from PIL import Image, ImageOps
 
@@ -13,10 +14,20 @@ def _square(im):
     return im.crop(((w - s) // 2, (h - s) // 2, (w - s) // 2 + s, (h - s) // 2 + s))
 
 
-def load_target(path, kind, n):
+def _pad(im, colour):
+    w, h = im.size
+    s = max(w, h)
+    out = Image.new("RGB", (s, s), colour)
+    out.paste(im, ((s - w) // 2, (s - h) // 2))
+    return out
+
+
+def load_target(path, kind, n, fill="white"):
+    """fill: colour of transparent pixels (white or black). Photos are centre-cropped to a square, drawings padded (whole drawing kept)."""
     im = ImageOps.exif_transpose(Image.open(path)).convert("RGBA")       # phone photos: EXIF orientation
-    im = Image.alpha_composite(Image.new("RGBA", im.size, (255, 255, 255, 255)), im).convert("RGB")   # transparent = white
-    a = np.asarray(_square(im).resize((n, n), Image.LANCZOS), np.float32).transpose(2, 0, 1)[:, ::-1]
+    im = Image.alpha_composite(Image.new("RGBA", im.size, fill), im).convert("RGB")
+    im = _square(im) if kind == "photo" else _pad(im, fill)
+    a = np.asarray(im.resize((n, n), Image.LANCZOS), np.float32).transpose(2, 0, 1)[:, ::-1]
     if kind == "photo":
         lo, hi = np.percentile(a, STRETCH_Q)
         return np.clip((a - lo) / (hi - lo), 0, 1).astype(np.float32).copy()

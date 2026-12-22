@@ -5,7 +5,9 @@ import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from PIL import Image
+from matplotlib.colors import LinearSegmentedColormap
+from gwpy.plot.colors import GW_OBSERVATORY_COLORS
+from PIL import Image, ImageOps
 from gwarhol.animate import SCALE, save_gif
 from gwarhol.solve import apply, fidelity, moves, radius_for
 
@@ -17,6 +19,24 @@ def rgb(x):
     return (x.transpose(1, 2, 0)[::-1] * 255).round().astype(np.uint8)
 
 
+def channel_figure(cfg, out, path):
+    """Input image as given (true colours), then one column per detector: its output channel in the detector's official colour
+    (gwpy GW_OBSERVATORY_COLORS), black -> colour."""
+    dets = cfg["data"]["detectors"]
+    plt.rcParams.update(PRD)
+    fig, ax = plt.subplots(1, 1 + len(dets), figsize=(7.0, 7.0 / (1 + len(dets)) * 1.2))
+    im = ImageOps.exif_transpose(Image.open(cfg["input"]["image"])).convert("RGBA")
+    ax[0].imshow(Image.alpha_composite(Image.new("RGBA", im.size, cfg["input"].get("fill", "white")), im)); ax[0].set_xlabel("input")
+    for a, det, x in zip(ax[1:], dets, out):
+        a.imshow(x[::-1], cmap=LinearSegmentedColormap.from_list(det, ["black", GW_OBSERVATORY_COLORS[det]]), vmin=0, vmax=1)
+        a.set_xlabel(det)
+    for a in ax:
+        a.set_xticks([]); a.set_yticks([])
+    fig.tight_layout(pad=0.2, w_pad=0.3)
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
 def write(cfg, tgt, src, solved, info):
     out_dir, n = cfg["output_dir"], src.shape[1]
     res = []
@@ -26,6 +46,7 @@ def write(cfg, tgt, src, solved, info):
         Image.fromarray(rgb(out)).resize((n * SCALE, n * SCALE), Image.NEAREST).save(f"{out_dir}/output_{tag}.png")
         save_gif(src, perms, f"{out_dir}/anim_{tag}.gif")
         np.savez(f"{out_dir}/perms_{tag}.npz", *[p.astype(np.int32) for p in perms])
+        channel_figure(cfg, out, f"{out_dir}/channels_{tag}.png")
         d = np.concatenate([moves(p, n) for p in perms])
         res.append({"lambda": lam, "r": round(fidelity(out, tgt), 4), "mean_move_px": round(float(d.mean()), 2),
                     "share_at_radius_cap": round(float((d >= radius_for(lam) - 0.5).mean()), 4) if lam > 0 else 0.0, "out": out})

@@ -1,0 +1,58 @@
+{
+ "config": {
+  "name": "jhon_rod",
+  "input": {
+   "image": "examples/jhon_rod/input.png",
+   "kind": "drawing",
+   "fill": "black"
+  },
+  "output_dir": "examples/jhon_rod/output",
+  "data": {
+   "detectors": [
+    "H1",
+    "L1",
+    "V1"
+   ],
+   "source": "event",
+   "event_gps": 1187008882.43,
+   "window": [
+    -28.0,
+    4.0
+   ]
+  },
+  "transform": {
+   "q": 64,
+   "frange": [
+    35.0,
+    512.0
+   ],
+   "pixels": 128,
+   "emax": 25.0
+  },
+  "rearrange": {
+   "mode": "per_channel",
+   "lambda": [
+    0.0
+   ]
+  }
+ },
+ "sources": {
+  "H1": "local O2_GWOSC_4KHZ_rebundled/H1_O2_valid_bundle_000081_1186825447-1187018570_4096Hz_float64.h5",
+  "L1": "local O2_GWOSC_4KHZ_rebundled/L1_O2_valid_bundle_000083_1187004231-1187225084_4096Hz_float64.h5",
+  "V1": "GWOSC (public)"
+ },
+ "window_gps": [
+  1187008854.43,
+  1187008886.43
+ ],
+ "event_gps": 1187008882.43,
+ "time_label": "time from event (s)",
+ "results": [
+  {
+   "lambda": 0.0,
+   "r": 0.9542,
+   "mean_move_px": 66.58,
+   "share_at_radius_cap": 0.0
+  }
+ ]
+}

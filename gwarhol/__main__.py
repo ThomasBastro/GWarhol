@@ -16,7 +16,7 @@ STRIDE = 4              # columns (1 s) between candidate windows in interval mo
 cfg = load_config(sys.argv[1])
 os.makedirs(cfg["output_dir"], exist_ok=True)
 n, d = cfg["transform"]["pixels"], cfg["data"]
-tgt = load_target(cfg["input"]["image"], cfg["input"]["kind"], n)
+tgt = load_target(cfg["input"]["image"], cfg["input"]["kind"], n, cfg["input"].get("fill", "white"))
 if d["source"] == "event":
     gps0, gps1 = d["event_gps"] + d["window"][0], d["event_gps"] + d["window"][1]
 else:

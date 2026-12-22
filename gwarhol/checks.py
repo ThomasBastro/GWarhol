@@ -176,6 +176,33 @@ def check_joint():
     assert got <= cost[r, k].sum() * (1 + 1e-4), (got, cost[r, k].sum())
 
 
+def check_drawing_fill_pad():
+    """Tall RGBA drawing, white strokes on transparency: with fill black the strokes are bright, and padding (not cropping) keeps the
+    strokes at the very top and bottom of the drawing."""
+    from PIL import Image
+    from gwarhol.image import load_target
+    a = np.zeros((300, 100, 4), np.uint8)
+    a[:10, :, :] = 255; a[-10:, :, :] = 255                                   # white opaque bars at the top and bottom, rest transparent
+    p = os.path.join(TMP, "gwarhol_tall.png")
+    Image.fromarray(a, "RGBA").save(p)
+    t = load_target(p, "drawing", 60, fill="black")
+    rows = t[0].mean(1)
+    assert rows[:3].max() > 0.3 and rows[-3:].max() > 0.3, rows.round(2)            # both bars kept (a centre crop removes them)
+    assert t[0][:, :5].max() < 0.05 and t[0][:, -5:].max() < 0.05                   # padded left and right with the black fill
+
+
+def check_sort_ties_random():
+    """lambda = 0 on a drawing: the background (one tied target value) gets its pixels in random order, not in reading order (which
+    paints a smooth bottom-to-top gradient)."""
+    from gwarhol.image import load_target
+    from gwarhol.solve import apply, solve_channels
+    t = load_target("images/smiley.png", "drawing", 128)
+    out = apply(_src(), solve_channels(_src(), t, 0.0))
+    bg = t[0] < 0.01
+    rows = np.broadcast_to(np.arange(128)[:, None], (128, 128))[bg]
+    assert abs(np.corrcoef(rows, out[0][bg])[0, 1]) < 0.1, np.corrcoef(rows, out[0][bg])[0, 1]
+
+
 if __name__ == "__main__":
     names = sys.argv[1:] or [k[6:] for k in list(globals()) if k.startswith("check_")]
     for n in names:

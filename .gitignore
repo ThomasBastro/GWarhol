@@ -11,3 +11,7 @@ __pycache__/
 images/portrait_test.png
 images/photo_face.png
 images/lying_figure.png
+# Examples: only jhon_rod and lying_figure_red are shared (public GW170817 data); portraits and old runs stay local
+examples/portrait_2/
+examples/jhon_rod/output_q16/
+examples/*/output/run.log

@@ -9,6 +9,7 @@ from scipy.sparse.csgraph import min_weight_full_bipartite_matching
 
 COST_UNIT = 1e-6        # (colour units)^2: costs rounded to integers of this size
 RADIUS_REF, LAMBDA_REF = 24, 0.003   # px: exact to 0.1 % at lambda 0.003 (largest move 17.7 px, archived tune_radius.log)
+TIE_SEED = 0            # seed of the random tie-breaking of the lambda = 0 sort
 RADIUS_MAX = 40         # px: cap of the radius, reached for lambda < 0.0011; shortcut: moves limited to 40 px (share of pixels at
                         # the cap in run.json: 0, 0, 0.3 % at lambda 0.001, 0.0005, 0.0002 on the GW170817 portrait)
 
@@ -24,7 +25,8 @@ def solve_one(s, t, lam):
     if lam == 0:                                                     # one channel only (joint mode needs lam > 0, config.py)
         s, t = s[:, 0], t[:, 0]
         perm = np.empty(n * n, np.int64)
-        perm[np.argsort(t, kind="stable")] = np.argsort(s, kind="stable")
+        tie = np.random.default_rng(TIE_SEED).random(n * n)              # random order among equal target values (else a smooth gradient)
+        perm[np.lexsort((tie, t))] = np.argsort(s, kind="stable")
         return perm
     r = radius_for(lam)
     yy, xx = np.divmod(np.arange(n * n), n)
