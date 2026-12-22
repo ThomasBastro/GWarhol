@@ -4,18 +4,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 GWarhol rebuilds an input image from the pixels of gravitational-wave Q-transforms, one detector per colour channel (H1 → R, L1 → G, V1 → B). Each output channel is an exact permutation of that detector's Q-transform pixels. README.md documents the YAML options and the output files.
 
+**The method in use is structures mode** (`rearrange.mode: structures`, `gwarhol/structures.py`): the chirp and the glitches are kept
+whole and moved as blocks (one rotation, translation and scale >= 1 for all channels), the `deform` largest ones bent along the
+image's main contour, then the noise pixels sorted into the free places (`lambda: [0]`). The reference config is
+`examples/jhon_rod/config_deform.yaml`. `per_channel` and `joint` (plain obamify-style assignment) are kept for comparison.
+
 ## Commands
 
 Run everything from the repo root: image paths in the configs and checks are relative to it. The interpreter needs `gwpy`; on this Mac the base anaconda Python lacks it, use `~/anaconda3/envs/phd/bin/python` (the `~/venvs/memwb` path in the docstrings belongs to another machine).
 
 ```bash
 pip install -r requirements.txt
-python -m gwarhol examples/jhon_rod/config.yaml    # full run, writes to the config's output_dir
-python -m gwarhol.checks                           # all self-checks (no pytest, no linter)
-python -m gwarhol.checks joint exif                # only check_joint and check_exif
+python -m gwarhol examples/jhon_rod/config_deform.yaml   # structures mode (in use), writes to the config's output_dir
+python -m gwarhol.checks                                  # all self-checks (no pytest, no linter)
+python -m gwarhol.checks joint exif                       # only check_joint and check_exif
 ```
 
-- Running an example config overwrites its tracked `examples/*/output/`. For a quick end-to-end test, use a copy of a config with another `output_dir` and `lambda: [0]` (instant sort; `lambda > 0` takes minutes).
+- Running an example config overwrites its tracked output folder (`examples/*/output*/`). For a quick end-to-end test, use a copy of a config with another `output_dir` and `lambda: [0]` (instant sort; `lambda > 0` takes minutes).
 - The full check run stops at the first failure. `local_data` fails without the local frames under `/mnt/Storage` (see `FRAMES` in `gwarhol/data.py`), hiding every check after it: name the checks to run instead. `outputs` needs at least one earlier run in `results/`.
 - `solve_permutation` takes about 3 minutes, the others seconds. To run checks in parallel processes, give each its own `TMPDIR`: several write the same temporary file names.
 
@@ -23,7 +28,12 @@ python -m gwarhol.checks joint exif                # only check_joint and check_
 
 `gwarhol/__main__.py` is a flat script that wires the pipeline:
 
-`config.load_config` → `image.load_target` (target) and, per detector, `data.strain` → `qtransform.colour_map` (source) → `solve.solve_channels` or `solve_joint` (permutations) → `report.write` (PNGs, GIF through `animate`, npz, `run.json`)
+`config.load_config` → `image.load_target` (target) and, per detector, `data.strain` → `qtransform.colour_map` (source) → permutations → `report.write` (PNGs, GIF through `animate`, npz, `run.json`)
+
+Permutations, structures mode (in use): `structures.find_structures` (chirp by a search over the inspiral track f = A (t_c - t)^(-3/8),
+glitches by a Sato ridge filter with hysteresis) → `structures.place` (anchors: where each source pixel should land; rigid placement
+by FFT cross-correlation, the `deform` largest bent along the main contour) → `solve.solve_anchored`, the three channels in parallel.
+Its defaults are `STRUCTURES` in `gwarhol/config.py`. Other modes: `solve.solve_channels` or `solve_joint`.
 
 Conventions shared by all modules:
 
