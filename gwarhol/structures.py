@@ -13,11 +13,9 @@ import numpy as np
 from scipy import ndimage
 from skimage.filters import apply_hysteresis_threshold, sato
 from scipy.signal import correlate
-from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import shortest_path
 from scipy.spatial import cKDTree
-from skimage.measure import find_contours
 from skimage.morphology import skeletonize
+from gwarhol.contours import _longest_path, iso_curves
 from gwarhol.qtransform import DT
 
 TAU_MIN = 0.05          # s: track stops this close to t_c
@@ -31,6 +29,7 @@ OVERLAP = 1e3           # cost per pixel overlapping an already placed structure
 CONTOUR_STEP = 0.5      # px: resampling of the centre line and of the main contour
 CURVE_SMOOTH = 2        # px: Gaussian smoothing of the curves along their length
 START_STEP = 2          # px: start points tried along the contour
+MIN_SQUEEZE = 0.5       # a structure may be squeezed along a curve down to this share of its length (and widened)
 OFFSET_MAX = 3          # px: shifts across the contour tried (to sit on its bright or dark side)
 
 
@@ -89,20 +88,6 @@ def find_structures(src, cfg_s, frange):
     return labels, info
 
 
-def _longest_path(pts):
-    """Order the 8-connected pixels pts (k, 2) along the longest shortest path between two of them (two sweeps)."""
-    pairs = cKDTree(pts).query_pairs(1.5, output_type="ndarray")
-    w = np.hypot(*(pts[pairs[:, 0]] - pts[pairs[:, 1]]).T)
-    g = coo_matrix((w, (pairs[:, 0], pairs[:, 1])), shape=(len(pts), len(pts))).tocsr()
-    far = lambda d: int(np.argmax(np.where(np.isfinite(d), d, -1)))
-    a = far(shortest_path(g, directed=False, indices=0))
-    d, pred = shortest_path(g, directed=False, indices=a, return_predecessors=True)
-    path = [far(d)]
-    while path[-1] != a:
-        path.append(pred[path[-1]])
-    return pts[path[::-1]].astype(float)
-
-
 def _curve(pts, closed=False):
     """Resample a polyline at CONTOUR_STEP, smoothed over CURVE_SMOOTH (pixel staircases make noisy normals): points (m, 2), unit
     normals (m, 2), arc length of each point."""
@@ -115,8 +100,9 @@ def _curve(pts, closed=False):
     return c, np.stack([-tan[:, 1], tan[:, 0]], 1), a
 
 
-def _deform(p, v, tgt, occupied):
-    """Anchors bending the structure (pixels p (k, 2), colours v (3, k)) along the target's main contour; contour start, direction."""
+def _deform(p, v, tgt, occupied, curves):
+    """Anchors bending the structure (pixels p (k, 2), colours v (3, k)) along the best of the curves (contours.py); curve index,
+    start along it, direction, offset across it."""
     n = tgt.shape[1]
     mask = np.zeros((n, n), bool)
     mask[p[:, 0].astype(int), p[:, 1].astype(int)] = True
@@ -125,12 +111,22 @@ def _deform(p, v, tgt, occupied):
     s_p = arc[i] + ((p - line[i]) * normal[i][:, ::-1] * (1, -1)).sum(1)   # arc length along the centre line (tangent part
     s_p -= s_p.min()                                                  # included: pixels past the skeleton's ends keep their order)
     d_p = ((p - line[i]) * normal[i]).sum(1)                          # its signed distance to the centre line
-    lum = tgt.mean(0)
-    cont = max(find_contours(lum, 0.5 * (lum.min() + lum.max())), key=len)
-    closed = np.hypot(*(cont[0] - cont[-1])) < 1.5
+    best = (np.inf,)
+    for ci, (cont, closed) in enumerate(curves):
+        best = min(best, _along(cont, closed, ci, s_p, d_p, v, tgt, occupied), key=lambda b: b[0])
+    return best[1:]
+
+
+def _along(cont, closed, ci, s_p, d_p, v, tgt, occupied):
+    """Best placement of the structure (arc lengths s_p, signed distances d_p, colours v) along one curve."""
+    n = tgt.shape[1]
     c, nrm, ca = _curve(cont, closed)
     length = ca[-1] + CONTOUR_STEP
     best = (np.inf,)
+    squeeze = min(1.0, (length if closed else ca[-1]) / max(s_p.max(), 1e-9))   # longer than the curve: squeezed along it, wider
+    if squeeze < MIN_SQUEEZE:
+        return best
+    s_p, d_p = s_p * squeeze, d_p / squeeze
     for s0, direction, off in itertools.product(np.arange(0, length, START_STEP), (1, -1), range(-OFFSET_MAX, OFFSET_MAX + 1)):
         a = s0 + direction * s_p
         if closed:
@@ -142,13 +138,15 @@ def _deform(p, v, tgt, occupied):
         q = np.clip(np.round(anchors).astype(int), 0, n - 1)
         e = ((tgt[:, q[:, 0], q[:, 1]] - v) ** 2).sum(0).mean() + OVERLAP * occupied[q[:, 0], q[:, 1]].mean()
         if e < best[0]:
-            best = (e, anchors, float(s0), direction, off)
-    return best[1:]
+            best = (e, anchors, ci, float(s0), direction, off)
+    return best
 
 
-def place(src, tgt, labels, cfg_s):
+def place(src, tgt, labels, cfg_s, curves=None):
     """anchors (n^2, 2): where every source pixel should go (structure pixels: their transformed position, noise: in place);
-    transforms: one dict per structure, largest first."""
+    transforms: one dict per structure, largest first. curves: where deformed structures may go (contours.py; default the target's
+    iso-line)."""
+    curves = iso_curves(tgt) if curves is None else curves
     n = src.shape[1]
     anchors = np.stack(np.divmod(np.arange(n * n), n), 1).astype(float)
     occupied, transforms = np.zeros((n, n)), []
@@ -158,13 +156,14 @@ def place(src, tgt, labels, cfg_s):
         p = anchors[idx].copy()
         cen = p.mean(0)
         v = src.reshape(len(src), -1)[:, idx]
-        if rank < cfg_s["deform"]:
-            a, s0, direction, off = _deform(p, v, tgt, occupied)
+        bent = _deform(p, v, tgt, occupied, curves) if rank < cfg_s["deform"] else ()
+        if bent:                                                       # () when no curve is long enough: rigid instead
+            a, ci, s0, direction, off = bent
             anchors[idx] = a
             q = np.clip(np.round(a).astype(int), 0, n - 1)
             hit = np.zeros((n, n), bool); hit[q[:, 0], q[:, 1]] = True
             occupied += ndimage.binary_dilation(hit)
-            transforms.append({"label": int(k), "move": "deformed", "contour_start_px": s0, "direction": direction,
+            transforms.append({"label": int(k), "move": "deformed", "curve": ci, "contour_start_px": s0, "direction": direction,
                                "offset_px": off})
             continue
         best = (np.inf,)

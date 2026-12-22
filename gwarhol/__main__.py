@@ -6,9 +6,10 @@ import numpy as np
 from gwarhol.config import load_config
 from gwarhol.data import strain
 from gwarhol.image import load_target
-from gwarhol.qtransform import DT, colour_map
+from gwarhol.qtransform import DT, colour_map, equalise
 from gwarhol.report import write
 from gwarhol.solve import apply, fidelity, solve_anchored, solve_channels, solve_joint, solve_one
+from gwarhol.contours import ml_curves
 from gwarhol.structures import find_structures, place
 
 PAD = 256               # s: strain read on each side of the span (whitening ASD, Q-transform edges)
@@ -28,7 +29,9 @@ for det in d["detectors"]:
     maps.append(colour_map(ts, gps0, gps1, cfg["transform"]))
     print(f"{det}: {sources[det]}", flush=True)
 maps += [np.zeros_like(maps[0])] * (3 - len(maps))                   # fewer than three detectors: empty channels
-full = np.stack(maps)
+full = raw = np.stack(maps)
+if cfg["transform"]["equalise"]:                                      # colours uniform per detector: no cast, full range
+    full = equalise(raw)
 if d["source"] == "event":
     c0 = 0
 else:                                                                 # best window by R0, the exact lambda = 0 fidelity
@@ -45,8 +48,10 @@ r = cfg["rearrange"]
 if r["mode"] == "structures":                                         # rigid structures, one transform for all channels
     from multiprocessing import Pool
     st = r["structures"]
-    labels, info["structures"] = find_structures(src, st, cfg["transform"]["frange"])
-    anchors, transforms = place(src, tgt, labels, st)
+    labels, info["structures"] = find_structures(raw[:, :, c0:c0 + n], st, cfg["transform"]["frange"])   # on the energy scale
+    how = {"auto": "ml" if cfg["input"]["kind"] == "photo" else "iso"}.get(st["contours"], st["contours"])
+    curves = ml_curves(cfg["input"]["image"], cfg["input"]["kind"], n, cfg["input"].get("fill", "white")) if how == "ml" else None
+    anchors, transforms = place(src, tgt, labels, st, curves)
     for s_, tr in zip(sorted(info["structures"], key=lambda x: x["label"]), sorted(transforms, key=lambda x: x["label"])):
         s_.update(tr)
     info["blocks"] = (labels.ravel(), transforms)                     # the GIF flies each structure as one block

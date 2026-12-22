@@ -17,3 +17,16 @@ def colour_map(ts, gps0, gps1, cfg):
     e = np.asarray(q.value).T[:n * FINE[0], :cols * FINE[1]]
     e = e.reshape(n, FINE[0], cols, FINE[1]).max((1, 3))
     return np.sqrt(np.clip(e / cfg["emax"], 0, 1)).astype(np.float32)
+
+
+
+def equalise(c):
+    """Histogram equalisation per detector (rows of c): every colour replaced by its rank, uniform on (0, 1). Monotone, so the
+    rearrangement problem is unchanged; the same colour distribution in every channel (no cast from a detector with a loud glitch)
+    and the full range used (with the raw energy scale most noise sits near one grey and the image's colours are lost). An empty
+    channel (fewer than three detectors) stays empty."""
+    out = c.copy()
+    for k, x in enumerate(c):
+        if x.max() > x.min():
+            out[k] = ((np.argsort(np.argsort(x.ravel(), kind="stable"), kind="stable") + 0.5) / x.size).reshape(x.shape)
+    return out

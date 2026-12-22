@@ -404,6 +404,89 @@ def check_pruned_match():
     assert (_match(q2, p2, np.array([1, 1, 5]), 2, 1) == [0, 1]).all()
 
 
+
+def check_equalise():
+    """Histogram equalisation per detector: colours uniform on (0, 1) in every channel (no colour cast, the full colour range used),
+    ranks kept (same permutation problem), an empty channel left empty."""
+    from gwarhol.qtransform import equalise
+    rng = np.random.default_rng(5)
+    c = np.stack([0.2 + 0.1 * rng.random((128, 128)), 0.3 + 0.3 * rng.random((128, 128)) ** 3, np.zeros((128, 128))]).astype(np.float32)
+    e = equalise(c)
+    for k in range(2):
+        assert np.allclose(np.sort(e[k].ravel()), (np.arange(128 ** 2) + 0.5) / 128 ** 2, atol=1e-6)
+        assert (np.diff(e[k].ravel()[np.argsort(c[k].ravel(), kind="stable")]) >= 0).all()   # monotone (ties by position)
+    assert (e[2] == 0).all()
+
+
+def check_drawing_no_halo():
+    """Drawing: the resampling halo around a stroke is cleared (a value just above the background would outrank the whole background
+    in the lambda = 0 sort and draw a ghost line beside every stroke)."""
+    from PIL import Image, ImageDraw
+    from gwarhol.image import load_target
+    im = Image.new("RGB", (512, 512), "black")
+    ImageDraw.Draw(im).line([(256, 40), (256, 470)], fill="white", width=12)
+    path = f"{TMP}/gwarhol_stroke.png"; im.save(path)
+    t = load_target(path, "drawing", 128, "black")[0]
+    far = np.abs(np.arange(128) - 64) > 3                             # columns more than 3 px from the stroke
+    assert (t[:, far] == 0).all(), t[64, 58:71].round(3)
+
+
+
+def check_anchored_crowded():
+    """More structure pixels than places within object_radius of their anchors (a tight bend): the radius is widened until a matching
+    exists, instead of failing."""
+    from gwarhol.solve import solve_anchored
+    src = np.random.default_rng(6).random((128, 128)).astype(np.float32)
+    stiff = np.zeros(128 * 128, bool); stiff[:40] = True
+    anchors = np.stack(np.divmod(np.arange(128 * 128), 128), 1).astype(float)
+    anchors[:40] = (64, 64)                                           # 40 pixels, 13 places within 2 px
+    perm = solve_anchored(src, src, anchors, stiff, 0, 0.1, 2)
+    assert (np.bincount(perm, minlength=128 ** 2) == 1).all()
+
+
+
+def check_ml_curves():
+    """ML contours of a photo: a dark ellipse on white (no COCO class, so the edge-detector fallback): the first curve follows the
+    ellipse's outline; every curve is in the target's frame (row 0 at the bottom)."""
+    from PIL import Image, ImageDraw
+    from gwarhol.contours import ml_curves
+    im = Image.new("RGB", (512, 512), "white")
+    ImageDraw.Draw(im).ellipse([96, 160, 416, 352], fill=(60, 30, 20))   # rows 160-352 from the top
+    path = f"{TMP}/gwarhol_ellipse.png"; im.save(path)
+    cs = ml_curves(path, "photo", 128, "white")
+    assert cs, "no curve"
+    pts = cs[0][0]
+    yy, xx = (127 - pts[:, 0]) * 4 + 2, pts[:, 1] * 4 + 2                # back to 512 px, row 0 at the top
+    d = np.abs(np.hypot((yy - 256) / 96, (xx - 256) / 160) - 1) * 96     # ~ px from the ellipse outline (at 512)
+    assert np.median(d) < 12 and len(pts) > 100, (np.median(d), len(pts))
+
+
+
+def check_deform_too_long():
+    """A structure longer than every open curve cannot be bent along one: it moves rigidly instead of failing."""
+    from gwarhol.structures import place
+    src = np.full((3, 128, 128), 0.2, np.float32)
+    src[:, 10:110, 20:23] = 0.9
+    labels = (src[0] > 0.5).astype(int)
+    short = (np.stack([np.full(30, 60.0), np.arange(40, 70, dtype=float)], 1), False)   # 30 px open curve
+    anchors, tr = place(src, src, labels, {**S_CFG, "deform": 1, "angle_step": 90, "scales": [1.0]}, [short])
+    assert tr[0]["move"] == "rigid", tr
+    mid = (np.stack([np.full(70, 60.0), np.arange(30, 100, dtype=float)], 1), False)    # 70 px: the 100 px bar squeezed to fit
+    anchors, tr = place(src, src, labels, {**S_CFG, "deform": 1, "angle_step": 90, "scales": [1.0]}, [mid])
+    obj = np.flatnonzero(labels.ravel())
+    assert tr[0]["move"] == "deformed" and 25 <= anchors[obj, 1].min() and anchors[obj, 1].max() <= 105, (tr, anchors[obj, 1].min())
+
+
+def check_ml_curves_components():
+    """Edge chaining goes through the largest remaining pieces first, so a small piece does not stop it."""
+    from gwarhol.contours import chain
+    sk = np.zeros((128, 128), bool)
+    sk[5, 5:10] = True                                                # 5 px piece (first in scan order)
+    sk[40, 10:100] = True; sk[80, 20:60] = True
+    cs = chain(sk)
+    assert sorted(len(c) for c, _ in cs) == [40, 90], [len(c) for c, _ in cs]
+
+
 if __name__ == "__main__":
     names = sys.argv[1:] or [k[6:] for k in list(globals()) if k.startswith("check_")]
     for n in names:

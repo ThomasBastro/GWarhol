@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image, ImageOps
 
 STRETCH_Q = (1, 99)     # %: percentiles of the photo mapped to 0 and 1
+DRAWING_FLOOR = 0.05    # drawing values below this share of the strongest stroke are background
 
 
 def _square(im):
@@ -33,4 +34,6 @@ def load_target(path, kind, n, fill="white"):
         return np.clip((a - lo) / (hi - lo), 0, 1).astype(np.float32).copy()
     grey = a.mean(0)
     v = np.abs(grey - np.median(np.concatenate([grey[0], grey[-1], grey[:, 0], grey[:, -1]])))
-    return np.repeat((v / v.max())[None], 3, 0).astype(np.float32)
+    v = v / v.max()
+    v[v < DRAWING_FLOOR] = 0                                          # resampling ringing: a ghost line beside every stroke otherwise
+    return np.repeat(v[None], 3, 0).astype(np.float32)

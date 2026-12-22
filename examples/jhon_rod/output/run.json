@@ -27,7 +27,8 @@
     512.0
    ],
    "pixels": 128,
-   "emax": 25.0
+   "emax": 25.0,
+   "equalise": true
   },
   "rearrange": {
    "mode": "per_channel",
@@ -39,7 +40,7 @@
  "sources": {
   "H1": "local O2_GWOSC_4KHZ_rebundled/H1_O2_valid_bundle_000081_1186825447-1187018570_4096Hz_float64.h5",
   "L1": "local O2_GWOSC_4KHZ_rebundled/L1_O2_valid_bundle_000083_1187004231-1187225084_4096Hz_float64.h5",
-  "V1": "GWOSC (public)"
+  "V1": "GWOSC (public, cached)"
  },
  "window_gps": [
   1187008854.43,
@@ -50,8 +51,8 @@
  "results": [
   {
    "lambda": 0.0,
-   "r": 0.9542,
-   "mean_move_px": 66.58,
+   "r": 0.8907,
+   "mean_move_px": 66.83,
    "share_at_radius_cap": 0.0
   }
  ]

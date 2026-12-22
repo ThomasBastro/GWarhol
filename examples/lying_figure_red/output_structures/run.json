@@ -26,7 +26,8 @@
     512.0
    ],
    "pixels": 128,
-   "emax": 25.0
+   "emax": 25.0,
+   "equalise": true
   },
   "rearrange": {
    "mode": "structures",
@@ -45,14 +46,16 @@
      1.5
     ],
     "lambda_object": 0.1,
-    "object_radius": 2
+    "object_radius": 2,
+    "deform": 2,
+    "contours": "auto"
    }
   }
  },
  "sources": {
   "H1": "local O2_GWOSC_4KHZ_rebundled/H1_O2_valid_bundle_000081_1186825447-1187018570_4096Hz_float64.h5",
   "L1": "local O2_GWOSC_4KHZ_rebundled/L1_O2_valid_bundle_000083_1187004231-1187225084_4096Hz_float64.h5",
-  "V1": "GWOSC (public)"
+  "V1": "GWOSC (public, cached)"
  },
  "window_gps": [
   1187008854.43,
@@ -68,53 +71,44 @@
    "A_Hz_s38": 135.9,
    "z": 9.9,
    "pixels": 428,
-   "angle_deg": 180,
-   "scale": 1.0,
-   "centre_px": [
-    29.48,
-    63.04
-   ],
-   "shift_px": [
-    51.52,
-    -15.04
-   ]
+   "move": "deformed",
+   "curve": 0,
+   "contour_start_px": 272.0,
+   "direction": -1,
+   "offset_px": 1
   },
   {
    "label": 2,
    "kind": "blob",
    "pixels": 243,
-   "angle_deg": 270,
-   "scale": 1.0,
-   "centre_px": [
-    25.2,
-    107.3
-   ],
-   "shift_px": [
-    49.8,
-    -44.3
-   ]
+   "move": "deformed",
+   "curve": 0,
+   "contour_start_px": 6.0,
+   "direction": 1,
+   "offset_px": 2
   },
   {
    "label": 3,
    "kind": "blob",
    "pixels": 113,
-   "angle_deg": 270,
+   "move": "rigid",
+   "angle_deg": 225,
    "scale": 1.0,
    "centre_px": [
     95.55,
     107.34
    ],
    "shift_px": [
-    -3.55,
-    -14.34
+    -36.55,
+    -2.34
    ]
   }
  ],
  "results": [
   {
    "lambda": 0.0,
-   "r": 0.633,
-   "mean_move_px": 68.71,
+   "r": 0.8319,
+   "mean_move_px": 67.83,
    "share_at_radius_cap": 0.0
   }
  ]

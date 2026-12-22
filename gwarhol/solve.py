@@ -109,10 +109,16 @@ def solve_anchored(s, t, anchors, stiff, lam, lam_obj, r_obj):
     n = s.shape[-1]
     s, t = s.ravel().astype(np.float64), t.ravel().astype(np.float64)
     if lam == 0:
-        q, p, w = _pairs(s, t, anchors, stiff, lam_obj, r_obj, n)
-        q_all, qi = np.unique(q, return_inverse=True)
-        p_all, pi = np.unique(p, return_inverse=True)
-        qm, pm = min_weight_full_bipartite_matching(csr_matrix((w, (qi, pi)), shape=(len(q_all), len(p_all))))
+        for r in range(r_obj, n):                                     # tight bends crowd the anchors: widen until all are matched
+            q, p, w = _pairs(s, t, anchors, stiff, lam_obj, r, n)
+            q_all, qi = np.unique(q, return_inverse=True)
+            p_all, pi = np.unique(p, return_inverse=True)
+            try:
+                qm, pm = min_weight_full_bipartite_matching(csr_matrix((w, (qi, pi)), shape=(len(q_all), len(p_all))))
+            except ValueError:
+                continue
+            if len(pm) == stiff.sum():
+                break
         perm = np.full(n * n, -1, np.int64)
         perm[q_all[qm]] = p_all[pm]
         free, noise = np.flatnonzero(perm < 0), np.flatnonzero(~stiff)

@@ -6,7 +6,7 @@
    "kind": "drawing",
    "fill": "black"
   },
-  "output_dir": "examples/jhon_rod/output_deform",
+  "output_dir": "examples/jhon_rod/output_deform_q8",
   "data": {
    "detectors": [
     "H1",
@@ -27,7 +27,8 @@
     512.0
    ],
    "pixels": 128,
-   "emax": 25.0
+   "emax": 25.0,
+   "equalise": true
   },
   "rearrange": {
    "mode": "structures",
@@ -47,14 +48,15 @@
     ],
     "lambda_object": 0.1,
     "object_radius": 2,
-    "deform": 2
+    "deform": 2,
+    "contours": "auto"
    }
   }
  },
  "sources": {
   "H1": "local O2_GWOSC_4KHZ_rebundled/H1_O2_valid_bundle_000081_1186825447-1187018570_4096Hz_float64.h5",
   "L1": "local O2_GWOSC_4KHZ_rebundled/L1_O2_valid_bundle_000083_1187004231-1187225084_4096Hz_float64.h5",
-  "V1": "GWOSC (public)"
+  "V1": "GWOSC (public, cached)"
  },
  "window_gps": [
   1187008854.43,
@@ -68,8 +70,9 @@
    "kind": "blob",
    "pixels": 378,
    "move": "deformed",
-   "contour_start_px": 248.0,
-   "direction": -1,
+   "curve": 0,
+   "contour_start_px": 68.0,
+   "direction": 1,
    "offset_px": -1
   },
   {
@@ -77,16 +80,17 @@
    "kind": "blob",
    "pixels": 104,
    "move": "deformed",
-   "contour_start_px": 400.0,
-   "direction": -1,
-   "offset_px": 0
+   "curve": 0,
+   "contour_start_px": 296.0,
+   "direction": 1,
+   "offset_px": -1
   }
  ],
  "results": [
   {
    "lambda": 0.0,
-   "r": 0.8752,
-   "mean_move_px": 66.57,
+   "r": 0.8017,
+   "mean_move_px": 66.78,
    "share_at_radius_cap": 0.0
   }
  ]
