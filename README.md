@@ -46,8 +46,8 @@ with a hysteresis threshold. The `deform` largest structures are bent along the 
 position along the structure's centre line and its distance to it, so the structure bends without stretching or breaking. In the
 GIF the noise and the structures fly together, each structure whole, on a curved path.
 
-**jhon_rod at Q = 8, deformed** (`config_deform.yaml`): at Q = 8 the chirp is lost (too short tiles), the L1 glitch stays sharp and
-is bent along the figure's neck, arm and leg.
+**jhon_rod, deformed** (`config_deform.yaml`, Q = 64, `deform: 1`): the chirp is bent along the figure's left outline, the glitch
+pieces stay rigid. At Q = 8 (`output_deform_q8/`) the chirp is lost (too short tiles) and the L1 glitch is the one bent.
 
 ![jhon_rod deformed](examples/jhon_rod/output_deform/summary.png)
 

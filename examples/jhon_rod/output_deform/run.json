@@ -21,7 +21,7 @@
    ]
   },
   "transform": {
-   "q": 8,
+   "q": 64,
    "frange": [
     35.0,
     512.0
@@ -47,7 +47,7 @@
     ],
     "lambda_object": 0.1,
     "object_radius": 2,
-    "deform": 2
+    "deform": 1
    }
   }
  },
@@ -64,29 +64,55 @@
  "time_label": "time from event (s)",
  "structures": [
   {
+   "label": 1,
+   "kind": "chirp",
+   "t_c_s": 28.0,
+   "A_Hz_s38": 135.9,
+   "z": 9.9,
+   "pixels": 428,
+   "move": "deformed",
+   "contour_start_px": 282.0,
+   "direction": -1,
+   "offset_px": -3
+  },
+  {
    "label": 2,
    "kind": "blob",
-   "pixels": 378,
-   "move": "deformed",
-   "contour_start_px": 248.0,
-   "direction": -1,
-   "offset_px": -1
+   "pixels": 243,
+   "move": "rigid",
+   "angle_deg": 15,
+   "scale": 1.0,
+   "centre_px": [
+    25.2,
+    107.3
+   ],
+   "shift_px": [
+    31.8,
+    -37.3
+   ]
   },
   {
    "label": 3,
    "kind": "blob",
-   "pixels": 104,
-   "move": "deformed",
-   "contour_start_px": 400.0,
-   "direction": -1,
-   "offset_px": 0
+   "pixels": 113,
+   "move": "rigid",
+   "angle_deg": 300,
+   "scale": 1.0,
+   "centre_px": [
+    95.55,
+    107.34
+   ],
+   "shift_px": [
+    -79.55,
+    -43.34
+   ]
   }
  ],
  "results": [
   {
    "lambda": 0.0,
-   "r": 0.8752,
-   "mean_move_px": 66.57,
+   "r": 0.8492,
+   "mean_move_px": 66.31,
    "share_at_radius_cap": 0.0
   }
  ]

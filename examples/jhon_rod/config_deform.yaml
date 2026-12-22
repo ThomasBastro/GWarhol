@@ -1,5 +1,5 @@
 # Example jhon_rod: white line drawing on a transparent background, rebuilt channel by channel from the H1 (R), L1 (G), V1 (B)
-# Q-transforms around GW170817, at Q = 8, structures mode: the 2 largest structures bent along the figure's contour, noise sorted.
+# Q-transforms around GW170817, at Q = 64, structures mode: the largest structure bent along the figure's contour, noise sorted.
 name: jhon_rod
 input:
   image: examples/jhon_rod/input.png
@@ -12,10 +12,12 @@ data:
   event_gps: 1187008882.43     # GW170817 merger (GWTC-1)
   window: [-28, 4]             # s around the event (128 pixels of 0.25 s)
 transform:
-  q: 8
+  q: 64
   frange: [35, 512]            # Hz, log axis
   pixels: 128
   emax: 25                     # colour = sqrt(clip(E / emax, 0, 1))
 rearrange:
   mode: structures             # per_channel | joint | structures
   lambda: [0]                  # noise sorted into the free places, after the structures
+  structures:
+    deform: 1                  # the largest structure bent along the contour, the others rigid
