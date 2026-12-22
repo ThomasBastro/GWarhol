@@ -204,7 +204,7 @@ def check_sort_ties_random():
 
 
 S_CFG = {"chirp_z": 6.0, "ridge_low": 3.0, "ridge_high": 6.0, "min_pixels": 50, "angle_step": 15, "scales": [1.0, 1.25, 1.5], "lambda_object": 0.1,
-         "object_radius": 2}
+         "object_radius": 2, "deform": 0}
 
 
 def _track_image(tc=25.0, a=135.0):
@@ -338,6 +338,32 @@ def check_animation_blocks():
     d = lambda x: np.hypot(*(x[:, None, :] - x[None, :, :]).transpose(2, 0, 1))
     orig = np.stack(np.divmod(obj, 128), 1).astype(float)
     assert np.abs(d(pos[obj]) - d(orig)).max() <= 4 + 1e-9
+
+
+
+def check_deform_contour():
+    """deform = 1: a straight bar is bent along the target's main contour (a ring), unbroken: its pixels land on the ring, and
+    consecutive pixels of its centre line stay neighbours."""
+    from gwarhol.structures import place
+    src = np.full((3, 128, 128), 0.2, np.float32)
+    src[:, 20:80, 20:23] = 0.9
+    yy, xx = np.mgrid[:128, :128]
+    tgt = np.where(np.abs(np.hypot(yy - 64, xx - 64) - 30) < 2, 0.9, 0.2).astype(np.float32)[None].repeat(3, 0)
+    labels = (src[0] > 0.5).astype(int)
+    anchors, tr = place(src, tgt, labels, {**S_CFG, "deform": 1})
+    assert tr[0]["move"] == "deformed", tr
+    obj = np.flatnonzero(labels.ravel())
+    q = np.round(anchors[obj]).astype(int)
+    assert (tgt[0][q[:, 0], q[:, 1]] > 0.5).mean() > 0.9
+    mid = np.arange(20, 80) * 128 + 21                               # the bar's centre column, in order
+    assert np.hypot(*np.diff(anchors[mid], axis=0).T).max() <= 2, np.hypot(*np.diff(anchors[mid], axis=0).T).max()
+
+
+def check_animation_together():
+    """The structures fly together (overlapping flights), not one at a time."""
+    from gwarhol.animate import block_times
+    t = block_times(3)
+    assert all(t[k + 1][0] < t[k][1] for k in range(2)), t
 
 
 if __name__ == "__main__":

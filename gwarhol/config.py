@@ -5,9 +5,10 @@ from gwarhol.qtransform import DT
 
 # Structures mode defaults (gwarhol/structures.py): chirp_z: track significance to keep a chirp; ridge_low, ridge_high: hysteresis
 # thresholds of the Sato ridge filter for glitches, in MAD above its median; min_pixels: smallest glitch; angle_step (deg) and scales (>= 1): placement grid; lambda_object: stiff
-# displacement penalty of structure pixels; object_radius (px): how far a structure pixel may land from its anchor.
+# displacement penalty of structure pixels; object_radius (px): how far a structure pixel may land from its anchor; deform: number of
+# largest structures bent along the image's main contour (the others move rigidly).
 STRUCTURES = {"chirp_z": 6.0, "ridge_low": 3.0, "ridge_high": 6.0, "min_pixels": 50, "angle_step": 15, "scales": [1.0, 1.25, 1.5], "lambda_object": 0.1,
-              "object_radius": 2}
+              "object_radius": 2, "deform": 2}
 
 
 def load_config(path):

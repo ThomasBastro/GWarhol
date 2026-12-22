@@ -4,11 +4,20 @@ the (t_c, A) maximising the mean colour along it; kept if its significance z exc
 break the faint chirp into pieces). Blobs (glitches): Sato ridge filter (Sato et al. 1998, scikit-image) with a hysteresis threshold
 at median + ridge_low / ridge_high MAD of the filter output, connected components of at least `min_pixels`, outside the chirp. Placement: per structure, the rotation, scale (>= 1: a
 permutation cannot shrink a structure) and translation minimising the mean squared colour difference with the target, by FFT
-cross-correlation (one transform for all channels)."""
+cross-correlation (one transform for all channels). Deformed (the `deform` largest structures): bent along the target's main contour
+(longest iso-line of its luminance, skimage find_contours): each pixel keeps its arc length along the structure's centre line (longest
+path through its skeleton) and its signed distance to it, so the structure bends without stretching or breaking; start point and
+direction along the contour chosen by the same colour cost."""
+import itertools
 import numpy as np
 from scipy import ndimage
 from skimage.filters import apply_hysteresis_threshold, sato
 from scipy.signal import correlate
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import shortest_path
+from scipy.spatial import cKDTree
+from skimage.measure import find_contours
+from skimage.morphology import skeletonize
 from gwarhol.qtransform import DT
 
 TAU_MIN = 0.05          # s: track stops this close to t_c
@@ -19,6 +28,10 @@ HALF_WIDTH = 1          # rows on each side of the track included in the chirp s
 RIDGE_SIGMAS = (1, 2)   # px: Sato filter scales (glitch widths of 2-4 px)
 MAD_GAUSS = 1.4826      # MAD -> standard deviation for Gaussian noise
 OVERLAP = 1e3           # cost per pixel overlapping an already placed structure
+CONTOUR_STEP = 0.5      # px: resampling of the centre line and of the main contour
+CURVE_SMOOTH = 2        # px: Gaussian smoothing of the curves along their length
+START_STEP = 2          # px: start points tried along the contour
+OFFSET_MAX = 3          # px: shifts across the contour tried (to sit on its bright or dark side)
 
 
 def track(tc, a, n, frange):
@@ -76,6 +89,63 @@ def find_structures(src, cfg_s, frange):
     return labels, info
 
 
+def _longest_path(pts):
+    """Order the 8-connected pixels pts (k, 2) along the longest shortest path between two of them (two sweeps)."""
+    pairs = cKDTree(pts).query_pairs(1.5, output_type="ndarray")
+    w = np.hypot(*(pts[pairs[:, 0]] - pts[pairs[:, 1]]).T)
+    g = coo_matrix((w, (pairs[:, 0], pairs[:, 1])), shape=(len(pts), len(pts))).tocsr()
+    far = lambda d: int(np.argmax(np.where(np.isfinite(d), d, -1)))
+    a = far(shortest_path(g, directed=False, indices=0))
+    d, pred = shortest_path(g, directed=False, indices=a, return_predecessors=True)
+    path = [far(d)]
+    while path[-1] != a:
+        path.append(pred[path[-1]])
+    return pts[path[::-1]].astype(float)
+
+
+def _curve(pts, closed=False):
+    """Resample a polyline at CONTOUR_STEP, smoothed over CURVE_SMOOTH (pixel staircases make noisy normals): points (m, 2), unit
+    normals (m, 2), arc length of each point."""
+    cum = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
+    a = np.arange(0, cum[-1], CONTOUR_STEP)
+    c = np.stack([np.interp(a, cum, pts[:, 0]), np.interp(a, cum, pts[:, 1])], 1)
+    c = ndimage.gaussian_filter1d(c, CURVE_SMOOTH / CONTOUR_STEP, axis=0, mode="wrap" if closed else "nearest")
+    tan = np.gradient(c, axis=0)
+    tan /= np.maximum(np.hypot(*tan.T), 1e-9)[:, None]
+    return c, np.stack([-tan[:, 1], tan[:, 0]], 1), a
+
+
+def _deform(p, v, tgt, occupied):
+    """Anchors bending the structure (pixels p (k, 2), colours v (3, k)) along the target's main contour; contour start, direction."""
+    n = tgt.shape[1]
+    mask = np.zeros((n, n), bool)
+    mask[p[:, 0].astype(int), p[:, 1].astype(int)] = True
+    line, normal, arc = _curve(_longest_path(np.argwhere(skeletonize(mask))))
+    i = cKDTree(line).query(p)[1]
+    s_p = arc[i] + ((p - line[i]) * normal[i][:, ::-1] * (1, -1)).sum(1)   # arc length along the centre line (tangent part
+    s_p -= s_p.min()                                                  # included: pixels past the skeleton's ends keep their order)
+    d_p = ((p - line[i]) * normal[i]).sum(1)                          # its signed distance to the centre line
+    lum = tgt.mean(0)
+    cont = max(find_contours(lum, 0.5 * (lum.min() + lum.max())), key=len)
+    closed = np.hypot(*(cont[0] - cont[-1])) < 1.5
+    c, nrm, ca = _curve(cont, closed)
+    length = ca[-1] + CONTOUR_STEP
+    best = (np.inf,)
+    for s0, direction, off in itertools.product(np.arange(0, length, START_STEP), (1, -1), range(-OFFSET_MAX, OFFSET_MAX + 1)):
+        a = s0 + direction * s_p
+        if closed:
+            a = a % length
+        elif a.min() < 0 or a.max() > ca[-1]:
+            continue
+        j = np.minimum(np.round(a / CONTOUR_STEP).astype(int), len(c) - 1)
+        anchors = c[j] + (direction * d_p + off)[:, None] * nrm[j]
+        q = np.clip(np.round(anchors).astype(int), 0, n - 1)
+        e = ((tgt[:, q[:, 0], q[:, 1]] - v) ** 2).sum(0).mean() + OVERLAP * occupied[q[:, 0], q[:, 1]].mean()
+        if e < best[0]:
+            best = (e, anchors, float(s0), direction, off)
+    return best[1:]
+
+
 def place(src, tgt, labels, cfg_s):
     """anchors (n^2, 2): where every source pixel should go (structure pixels: their transformed position, noise: in place);
     transforms: one dict per structure, largest first."""
@@ -83,11 +153,20 @@ def place(src, tgt, labels, cfg_s):
     anchors = np.stack(np.divmod(np.arange(n * n), n), 1).astype(float)
     occupied, transforms = np.zeros((n, n)), []
     t2 = (tgt ** 2).sum(0)
-    for k in sorted(set(labels.ravel()) - {0}, key=lambda k: -(labels == k).sum()):
+    for rank, k in enumerate(sorted(set(labels.ravel()) - {0}, key=lambda k: -(labels == k).sum())):
         idx = np.flatnonzero(labels.ravel() == k)
         p = anchors[idx].copy()
         cen = p.mean(0)
         v = src.reshape(len(src), -1)[:, idx]
+        if rank < cfg_s["deform"]:
+            a, s0, direction, off = _deform(p, v, tgt, occupied)
+            anchors[idx] = a
+            q = np.clip(np.round(a).astype(int), 0, n - 1)
+            hit = np.zeros((n, n), bool); hit[q[:, 0], q[:, 1]] = True
+            occupied += ndimage.binary_dilation(hit)
+            transforms.append({"label": int(k), "move": "deformed", "contour_start_px": s0, "direction": direction,
+                               "offset_px": off})
+            continue
         best = (np.inf,)
         for ang in range(0, 360, cfg_s["angle_step"]):
             th = np.deg2rad(ang)
@@ -114,6 +193,6 @@ def place(src, tgt, labels, cfg_s):
         _, ang, s, a, m1, (i, j) = best
         anchors[idx] = a
         occupied[i:i + m1.shape[0], j:j + m1.shape[1]] += ndimage.binary_dilation(m1 > 0)
-        transforms.append({"label": int(k), "angle_deg": int(ang), "scale": float(s), "centre_px": [round(float(x), 2) for x in cen],
+        transforms.append({"label": int(k), "move": "rigid", "angle_deg": int(ang), "scale": float(s), "centre_px": [round(float(x), 2) for x in cen],
                            "shift_px": [round(float(x), 2) for x in a.mean(0) - cen]})
     return anchors, transforms

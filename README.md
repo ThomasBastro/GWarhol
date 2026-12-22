@@ -42,7 +42,14 @@ Animations: `examples/*/output/anim_*.gif`.
 is moved as a rigid block (rotation, translation, scale >= 1; the same transform in every channel) to where it best fits the image,
 and the remaining noise pixels are sorted into the free places (`lambda = 0`). The chirp is found by a search over the inspiral
 track f = A (t_c - t)^(-3/8) (a matched filter: ridge filters break the faint chirp into pieces), the glitches by a Sato ridge filter
-with a hysteresis threshold. In the GIF the noise flies first, then each structure in turn, whole, turning on its way.
+with a hysteresis threshold. The `deform` largest structures are bent along the image's main contour: every pixel keeps its
+position along the structure's centre line and its distance to it, so the structure bends without stretching or breaking. In the
+GIF the noise and the structures fly together, each structure whole, on a curved path.
+
+**jhon_rod at Q = 8, deformed** (`config_deform.yaml`): at Q = 8 the chirp is lost (too short tiles), the L1 glitch stays sharp and
+is bent along the figure's neck, arm and leg.
+
+![jhon_rod deformed](examples/jhon_rod/output_deform/summary.png)
 
 ![jhon_rod structures](examples/jhon_rod/output_structures/summary.png)
 ![lying_figure_red structures](examples/lying_figure_red/output_structures/summary.png)
@@ -80,6 +87,7 @@ rearrange:
   #   scales: [1.0, 1.25, 1.5] # scales tried (>= 1: a permutation cannot shrink a structure)
   #   lambda_object: 0.1       # stiff displacement penalty of structure pixels
   #   object_radius: 2         # px, how far a structure pixel may land from its place in the moved block
+  #   deform: 2                # the largest structures bent along the image's main contour (unbroken); the others rigid
 ```
 
 Outputs per `lambda`: `output_*.png`, `anim_*.gif`, `perms_*.npz` (the permutations) and `channels_*.png` (the input, then every
