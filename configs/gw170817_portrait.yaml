@@ -1,0 +1,20 @@
+# GW170817 portrait: the photo rebuilt channel by channel from the H1 (R), L1 (G) and V1 (B) Q-transforms around the merger.
+name: gw170817_portrait
+input:
+  image: images/portrait_test.png
+  kind: photo                  # photo | drawing
+output_dir: results/gw170817_portrait
+data:
+  detectors: [H1, L1, V1]      # -> R, G, B; local frames first, else public GWOSC
+  source: event                # event | interval
+  event_gps: 1187008882.43     # GW170817 merger (GWTC-1)
+  window: [-28, 4]             # s around the event (128 pixels of 0.25 s)
+  # interval: [gps0, gps1]     # source: interval -> best window by R0, stride 1 s
+transform:
+  q: 64
+  frange: [35, 512]            # Hz, log axis
+  pixels: 128
+  emax: 25                     # colour = sqrt(clip(E / emax, 0, 1))
+rearrange:
+  mode: per_channel            # per_channel (R, G, B rebuilt separately) | joint (each pixel moves as an (H1, L1, V1) triple)
+  lambda: [0.001, 0.0005, 0.0002]

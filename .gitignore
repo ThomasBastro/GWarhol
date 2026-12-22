@@ -1,0 +1,13 @@
+# Local only: archived work and data (O3 C01 is LIGO-internal), outputs, agent notes
+archive/
+results/
+data/
+docs/
+CONTEXT.md
+.superpowers/
+__pycache__/
+*.pyc
+# Photos of people and images of unknown origin stay local
+images/portrait_test.png
+images/photo_face.png
+images/lying_figure.png

@@ -1,0 +1,8 @@
+gwpy>=3.0
+gwosc
+numpy
+scipy>=1.10
+matplotlib
+pillow
+pyyaml
+h5py

@@ -1,0 +1,183 @@
+"""Checks of gwarhol (no pytest here). Run: ~/venvs/memwb/bin/python -m gwarhol.checks [name ...]"""
+import os
+import sys
+import tempfile
+import numpy as np
+
+TMP = tempfile.gettempdir()
+
+GW170817 = 1187008882.43
+
+
+def _photo():
+    """Synthetic non-square RGBA photo: transparent top third (-> white), dark bottom, a coloured gradient between."""
+    from PIL import Image
+    a = np.zeros((210, 198, 4), np.uint8)
+    a[..., 0] = np.linspace(0, 255, 198)[None].astype(np.uint8); a[..., 1] = np.linspace(255, 0, 210)[:, None].astype(np.uint8)
+    a[..., 3] = 255; a[:70, :, 3] = 0; a[-40:, :, :3] = 10
+    p = os.path.join(TMP, "gwarhol_photo.png")
+    Image.fromarray(a, "RGBA").save(p)
+    return p
+
+
+def check_image():
+    """RGBA non-square photo -> (3, 128, 128) in [0, 1], upright: its transparent (white) top is the last rows, its dark bottom row 0."""
+    from gwarhol.image import load_target
+    t = load_target(_photo(), "photo", 128)
+    assert t.shape == (3, 128, 128) and t.min() >= 0 and t.max() <= 1
+    assert t[:, -4:].mean() > 0.9 and t[:, :4].mean() < 0.1, (t[:, -4:].mean(), t[:, :4].mean())
+    g = load_target("images/smiley.png", "drawing", 128)
+    assert g.shape == (3, 128, 128) and (g[0] == g[2]).all()
+
+
+def check_local_data():
+    from gwarhol.data import strain
+    for det in ("H1", "L1"):
+        ts, src = strain(det, GW170817 - 300, GW170817 + 100)
+        assert ts.sample_rate.value == 4096 and abs(ts.duration.value - 400) <= 1 and "local" in src, (det, src)
+
+
+def check_qmap_noise():
+    """White Gaussian noise: colours in [0, 1], 128 x 128, noise median near the measured 0.33 (max of 4 x 5 fine pixels)."""
+    from gwpy.timeseries import TimeSeries
+    from gwarhol.qtransform import colour_map
+    ts = TimeSeries(np.random.default_rng(0).normal(size=600 * 4096), t0=0, sample_rate=4096)
+    c = colour_map(ts, 284, 316, {"q": 64, "frange": [35, 512], "pixels": 128, "emax": 25})
+    assert c.shape == (128, 128) and c.min() >= 0 and c.max() <= 1 and 0.15 < np.median(c) < 0.45, (c.shape, np.median(c))
+
+
+def _src(n=128):
+    return np.random.default_rng(1).random((3, n, n)).astype(np.float32)
+
+
+def check_solve_identity():
+    """src = tgt: every pixel stays in place in every channel (cost-0 pairs must not vanish from the sparse matrix)."""
+    from gwarhol.solve import solve_channels
+    s = _src()
+    assert all((p == np.arange(128 ** 2)).all() for p in solve_channels(s, s, 0.001))
+
+
+def check_solve_permutation():
+    from gwarhol.image import load_target
+    from gwarhol.solve import apply, solve_channels
+    s, t = _src(), load_target(_photo(), "photo", 128)
+    perms = solve_channels(s, t, 0.001)
+    assert all((np.bincount(p, minlength=128 ** 2) == 1).all() for p in perms)
+    assert all(np.array_equal(np.sort(apply(s, perms)[c].ravel()), np.sort(s[c].ravel())) for c in range(3))
+
+
+def check_sort_optimal():
+    """lambda = 0: the per-channel sort reaches the dense Hungarian optimum (32 x 32)."""
+    from scipy.optimize import linear_sum_assignment
+    from gwarhol.image import load_target
+    from gwarhol.solve import apply, solve_channels
+    s, t = _src(32), load_target(_photo(), "photo", 32)
+    out = apply(s, solve_channels(s, t, 0.0))
+    for c in range(3):
+        cost = (s[c].ravel()[None] - t[c].ravel()[:, None]) ** 2
+        r, k = linear_sum_assignment(cost)
+        assert abs(((out[c] - t[c]) ** 2).sum() - cost[r, k].sum()) < 1e-4
+
+
+def check_animation():
+    """First frame = the source, last flight frame = the output (row 0 shown at the bottom, SCALE px per pixel)."""
+    from gwarhol.animate import SCALE, frames
+    from gwarhol.solve import apply
+    rng = np.random.default_rng(0)
+    s, perms = _src(16), [rng.permutation(256) for _ in range(3)]
+    f = frames(s, perms)
+    up = lambda x: np.repeat(np.repeat((x.transpose(1, 2, 0)[::-1] * 255).round().astype(np.uint8), SCALE, 0), SCALE, 1)
+    assert (f[0] == up(s)).all() and (f[-1] == up(apply(s, perms))).all()
+
+
+def check_outputs(out_dir=None):
+    """Every saved permutation of a run is a permutation (each source pixel used exactly once, per channel)."""
+    import glob
+    files = glob.glob(f"{out_dir}/perms_*.npz" if out_dir else "results/*/perms_*.npz")
+    assert files
+    for f in files:
+        z = np.load(f)
+        assert all((np.bincount(z[k], minlength=z[k].size) == 1).all() for k in z.files), f
+
+
+def _yaml(tmp, text):
+    open(tmp, "w").write(text)
+    return tmp
+
+
+BASE = """
+input: {image: images/smiley.png, kind: drawing}
+output_dir: /tmp/x
+data: {detectors: [H1], source: event, event_gps: 1.18700888243e9, window: [-28, 4]}
+transform: {q: 64, frange: [35, 512], pixels: 128, emax: 2.5e1}
+rearrange: {lambda: [1e-3, 0.0005]}
+"""
+
+
+def check_config_floats():
+    """Scientific notation in the YAML gives floats (PyYAML reads 1e-3 as a string)."""
+    from gwarhol.config import load_config
+    c = load_config(_yaml(os.path.join(TMP, "gwarhol_c1.yaml"), BASE))
+    assert c["rearrange"]["lambda"] == [0.001, 0.0005] and c["transform"]["emax"] == 25.0 and c["data"]["event_gps"] == 1187008882.43
+
+
+def check_config_window():
+    """An event window that is not pixels x 0.25 s, or an interval shorter than one window, is refused with a plain message."""
+    from gwarhol.config import load_config
+    for bad, word in ((BASE.replace("window: [-28, 4]", "window: [-60, 4]"), "window"),
+                      (BASE.replace("source: event, event_gps: 1.18700888243e9, window: [-28, 4]", "source: interval, interval: [1187008800, 1187008820]"), "interval")):
+        try:
+            load_config(_yaml(os.path.join(TMP, "gwarhol_c2.yaml"), bad))
+        except ValueError as e:
+            assert word in str(e), e
+        else:
+            raise AssertionError(f"accepted a bad {word}")
+
+
+def check_nonfinite_strain():
+    from gwpy.timeseries import TimeSeries
+    from gwarhol.data import finite
+    x = np.ones(4096 * 4); x[100] = np.nan
+    try:
+        finite(TimeSeries(x, t0=0, sample_rate=4096), "V1", 0, 4)
+    except ValueError as e:
+        assert "V1" in str(e)
+    else:
+        raise AssertionError("NaN strain accepted")
+
+
+def check_exif():
+    """A photo stored sideways with EXIF orientation 6 (rotate 90 degrees clockwise to view) loads upright."""
+    from PIL import Image
+    from gwarhol.image import load_target
+    a = np.zeros((64, 64, 3), np.uint8); a[:, :8] = 255                       # stored: white column on the left
+    ex = Image.Exif(); ex[0x0112] = 6
+    p = os.path.join(TMP, "gwarhol_exif.jpg")
+    Image.fromarray(a).save(p, exif=ex)
+    t = load_target(p, "photo", 64)                                            # viewed: white band on top = last rows
+    assert t[:, -4:].mean() > 0.8 and t[:, :4].mean() < 0.2, (t[:, -4:].mean(), t[:, :4].mean())
+
+
+def check_joint():
+    """Joint mode: one permutation shared by the three channels (each output pixel is a real (H1, L1, V1) triple); src = tgt stays put;
+    at 32 x 32 with a radius covering the grid it reaches the dense 3D optimum."""
+    from scipy.optimize import linear_sum_assignment
+    from gwarhol.image import load_target
+    from gwarhol.solve import apply, solve_joint
+    s, t = _src(32), load_target(_photo(), "photo", 32)
+    assert (solve_joint(s, s, 0.001)[0] == np.arange(32 ** 2)).all()
+    perms = solve_joint(s, t, 0.001)
+    assert len(perms) == 3 and perms[0] is perms[1] and (np.bincount(perms[0], minlength=32 ** 2) == 1).all()
+    yy, xx = np.divmod(np.arange(32 ** 2), 32)
+    d2 = (yy[:, None] - yy[None]) ** 2 + (xx[:, None] - xx[None]) ** 2
+    cost = ((t.reshape(3, -1).T[:, None] - s.reshape(3, -1).T[None]) ** 2).sum(-1) + (0.001 * d2) ** 2     # (q, p)
+    r, k = linear_sum_assignment(cost)
+    got = cost[np.arange(32 ** 2), perms[0]].sum()
+    assert got <= cost[r, k].sum() * (1 + 1e-4), (got, cost[r, k].sum())
+
+
+if __name__ == "__main__":
+    names = sys.argv[1:] or [k[6:] for k in list(globals()) if k.startswith("check_")]
+    for n in names:
+        globals()[f"check_{n}"]()
+        print(f"PASS {n}", flush=True)

@@ -1,0 +1,44 @@
+"""Rebuild an image from the Q-transform pixels of GW detectors (one detector per colour channel, each channel an exact permutation).
+Run: ~/venvs/memwb/bin/python -m gwarhol configs/<name>.yaml   (spec: docs/superpowers/specs/2026-12-22-gwarhol-design.md)"""
+import os
+import sys
+import numpy as np
+from gwarhol.config import load_config
+from gwarhol.data import strain
+from gwarhol.image import load_target
+from gwarhol.qtransform import DT, colour_map
+from gwarhol.report import write
+from gwarhol.solve import apply, fidelity, solve_channels, solve_joint, solve_one
+
+PAD = 256               # s: strain read on each side of the span (whitening ASD, Q-transform edges)
+STRIDE = 4              # columns (1 s) between candidate windows in interval mode
+
+cfg = load_config(sys.argv[1])
+os.makedirs(cfg["output_dir"], exist_ok=True)
+n, d = cfg["transform"]["pixels"], cfg["data"]
+tgt = load_target(cfg["input"]["image"], cfg["input"]["kind"], n)
+if d["source"] == "event":
+    gps0, gps1 = d["event_gps"] + d["window"][0], d["event_gps"] + d["window"][1]
+else:
+    gps0, gps1 = d["interval"]
+maps, sources = [], {}
+for det in d["detectors"]:
+    ts, sources[det] = strain(det, gps0 - PAD, gps1 + PAD)
+    maps.append(colour_map(ts, gps0, gps1, cfg["transform"]))
+    print(f"{det}: {sources[det]}", flush=True)
+maps += [np.zeros_like(maps[0])] * (3 - len(maps))                   # fewer than three detectors: empty channels
+full = np.stack(maps)
+if d["source"] == "event":
+    c0 = 0
+else:                                                                 # best window by R0, the exact lambda = 0 fidelity
+    starts = range(0, full.shape[2] - n + 1, STRIDE)
+    r0 = [fidelity(apply(full[:, :, c:c + n], [solve_one(full[k, :, c:c + n], tgt[k], 0) for k in range(3)]), tgt) for c in starts]
+    c0 = starts[int(np.argmax(r0))]
+    print(f"interval: best of {len(r0)} windows by R0 starts at GPS {gps0 + c0 * DT:.2f} (R0 {max(r0):.3f})", flush=True)
+src = full[:, :, c0:c0 + n].copy()
+w0 = gps0 + c0 * DT
+ref = d.get("event_gps", w0)
+info = {"sources": sources, "window_gps": [w0, w0 + n * DT], "event_gps": d.get("event_gps"),
+        "time_axis": (w0 - ref, w0 + n * DT - ref), "time_label": "time from event (s)" if "event_gps" in d else "time from window start (s)"}
+solver = solve_joint if cfg["rearrange"]["mode"] == "joint" else solve_channels
+write(cfg, tgt, src, [(lam, solver(src, tgt, lam)) for lam in cfg["rearrange"]["lambda"]], info)

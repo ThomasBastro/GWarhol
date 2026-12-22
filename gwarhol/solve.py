@@ -1,0 +1,75 @@
+"""Per-channel pixel permutation (obamify, Spu7Nix, MIT, `heuristic()` in src/app/calculate/mod.rs, one channel at a time): moving
+source pixel s_p (grid position p) to target pixel q costs (s_p - t_q)^2 + (lam |p - q|^2)^2. Exact solution restricted to
+|p - q| <= radius: sparse minimum-weight full bipartite matching (scipy LAPJVsp, Crouse 2016) on integer costs (float ties made it
+hang). lam = 0: the exact optimum is the sort (rearrangement inequality)."""
+from multiprocessing import Pool
+import numpy as np
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import min_weight_full_bipartite_matching
+
+COST_UNIT = 1e-6        # (colour units)^2: costs rounded to integers of this size
+RADIUS_REF, LAMBDA_REF = 24, 0.003   # px: exact to 0.1 % at lambda 0.003 (largest move 17.7 px, archived tune_radius.log)
+RADIUS_MAX = 40         # px: cap of the radius, reached for lambda < 0.0011; shortcut: moves limited to 40 px (share of pixels at
+                        # the cap in run.json: 0, 0, 0.3 % at lambda 0.001, 0.0005, 0.0002 on the GW170817 portrait)
+
+
+def radius_for(lam):
+    return int(min(RADIUS_MAX, max(8, np.ceil(RADIUS_REF * np.sqrt(LAMBDA_REF / lam)))))
+
+
+def solve_one(s, t, lam):
+    """s, t (n, n), or (k, n, n) to move k channels together -> perm (n^2,): perm[q] = source pixel placed at target pixel q."""
+    n = s.shape[-1]
+    s, t = s.reshape(-1, n * n).T.astype(np.float64), t.reshape(-1, n * n).T.astype(np.float64)     # (n^2, k)
+    if lam == 0:                                                     # one channel only (joint mode needs lam > 0, config.py)
+        s, t = s[:, 0], t[:, 0]
+        perm = np.empty(n * n, np.int64)
+        perm[np.argsort(t, kind="stable")] = np.argsort(s, kind="stable")
+        return perm
+    r = radius_for(lam)
+    yy, xx = np.divmod(np.arange(n * n), n)
+    rows, cols, data = [], [], []
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            if dy * dy + dx * dx <= r * r:
+                q = np.flatnonzero((yy + dy >= 0) & (yy + dy < n) & (xx + dx >= 0) & (xx + dx < n))
+                p = q + dy * n + dx
+                rows.append(q), cols.append(p)
+                data.append(((s[p] - t[q]) ** 2).sum(1) + (lam * (dy * dy + dx * dx)) ** 2 + 1)     # +1: explicit zeros are dropped
+    c = csr_matrix((np.round(np.concatenate(data) / COST_UNIT).astype(np.int64), (np.concatenate(rows), np.concatenate(cols))),
+                   shape=(n * n, n * n))
+    return min_weight_full_bipartite_matching(c)[1]
+
+
+def solve_channels(src, tgt, lam):
+    """One permutation per channel, the channels solved in parallel."""
+    with Pool(len(src)) as p:
+        return p.starmap(solve_one, [(src[c], tgt[c], lam) for c in range(len(src))])
+
+
+def solve_joint(src, tgt, lam):
+    """Joint mode: every pixel moves as a (H1, L1, V1) triple (3D colour distance), one permutation shared by all channels."""
+    perm = solve_one(src, tgt, lam)
+    return [perm] * len(src)
+
+
+def apply(src, perms):
+    return np.stack([src[c].ravel()[p].reshape(src[c].shape) for c, p in enumerate(perms)])
+
+
+def moves(perm, n):
+    """Distance travelled by every pixel (px)."""
+    q = np.arange(n * n)
+    return np.sqrt((perm // n - q // n) ** 2 + (perm % n - q % n) ** 2)
+
+
+SIGMA_FAR = 2           # px: Gaussian blur before the fidelity (view from afar)
+
+
+def fidelity(out, tgt):
+    """Pearson r over all channels after a Gaussian blur of SIGMA_FAR px; 0 if either side is constant."""
+    from scipy.ndimage import gaussian_filter
+    a, t = (np.stack([gaussian_filter(x[c], SIGMA_FAR, mode="reflect") for c in range(len(x))]).ravel() for x in (out, tgt))
+    a, t = a - a.mean(), t - t.mean()
+    den = np.linalg.norm(a) * np.linalg.norm(t)
+    return float(a @ t / den) if den > 1e-12 else 0.0
