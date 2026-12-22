@@ -1,0 +1,24 @@
+# Example jhon_rod: white line drawing on a transparent background, rebuilt channel by channel from the H1 (R), L1 (G), V1 (B)
+# Q-transforms around GW170817, at Q = 64, structures mode: the largest structure bent along curves from the ML contours.
+name: jhon_rod
+input:
+  image: examples/jhon_rod/input.png
+  kind: drawing                # photo (colours kept, centre crop) | drawing (strokes made bright, padded)
+  fill: black                  # colour given to transparent pixels: white | black
+output_dir: examples/jhon_rod/output_deform_ml
+data:
+  detectors: [H1, L1, V1]      # -> R, G, B; local frames first, else public GWOSC
+  source: event                # event | interval
+  event_gps: 1187008882.43     # GW170817 merger (GWTC-1)
+  window: [-28, 4]             # s around the event (128 pixels of 0.25 s)
+transform:
+  q: 64
+  frange: [35, 512]            # Hz, log axis
+  pixels: 128
+  emax: 25                     # colour = sqrt(clip(E / emax, 0, 1))
+rearrange:
+  mode: structures             # per_channel | joint | structures
+  lambda: [0]                  # noise sorted into the free places, after the structures
+  structures:
+    deform: 1                  # the largest structure bent along the image curves, the others rigid
+    contours: ml               # curves from the networks (DexiNed edges; DeepLabV3 subject outline if any)
