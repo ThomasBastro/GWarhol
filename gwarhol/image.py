@@ -23,10 +23,13 @@ def _pad(im, colour):
     return out
 
 
-def load_target(path, kind, n, fill="white"):
-    """fill: colour of transparent pixels (white or black). Photos are centre-cropped to a square, drawings padded (whole drawing kept)."""
+def load_target(path, kind, n, fill="white", crop=None):
+    """crop: part of the image used, [left, top, right, bottom] as fractions. fill: colour of transparent pixels (white or black). Photos are centre-cropped to a square, drawings padded (whole drawing kept)."""
     im = ImageOps.exif_transpose(Image.open(path)).convert("RGBA")       # phone photos: EXIF orientation
     im = Image.alpha_composite(Image.new("RGBA", im.size, fill), im).convert("RGB")
+    if crop:
+        w, h = im.size
+        im = im.crop((round(crop[0] * w), round(crop[1] * h), round(crop[2] * w), round(crop[3] * h)))
     im = _square(im) if kind == "photo" else _pad(im, fill)
     a = np.asarray(im.resize((n, n), Image.LANCZOS), np.float32).transpose(2, 0, 1)[:, ::-1]
     if kind == "photo":

@@ -10,3 +10,5 @@ scikit-image
 torch
 onnxruntime
 kornia
+pycbc
+typer

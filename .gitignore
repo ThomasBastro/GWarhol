@@ -21,3 +21,10 @@ examples/jhon_rod/output_q16/
 examples/*/output/run.log
 examples/*/output_structures/run.log
 examples/*/output_deform*/run.log
+# Modelled mode: only jhon_rod's outputs are shared, without the bank, triggers and logs of pycbc_inspiral
+examples/*/output_modelled*/
+!examples/jhon_rod/output_modelled/
+examples/*/output*/search/
+
+# pip install -e .
+*.egg-info/

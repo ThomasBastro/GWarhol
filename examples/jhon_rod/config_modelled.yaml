@@ -1,0 +1,22 @@
+# Example jhon_rod, modelled mode: the figure's strokes, cut into short pieces, are the templates of a matched-filter search
+# (pycbc_inspiral) in one hour of H1, L1 and V1 data around GW170817; the image is made of the spectrograms at the best triggers.
+name: jhon_rod_modelled
+input:
+  image: examples/jhon_rod/input.png
+  kind: drawing                # photo (colours kept, centre crop) | drawing (strokes made bright, padded)
+  fill: black                  # colour given to transparent pixels: white | black
+output_dir: examples/jhon_rod/output_modelled
+data:
+  detectors: [H1, L1, V1]      # -> R, G, B; public GWOSC data, cached in data/gwosc_cache
+  source: event                # event (event_gps + window) | interval ([gps0, gps1])
+  event_gps: 1187008882.43     # GW170817 merger (GWTC-1)
+  window: [-1800, 1800]        # s around the event: the data searched
+transform:
+  q: auto                      # tiles adapted to each piece's slope and frequency | a number
+  frange: [35, 300]            # Hz, log axis; a lower maximum gives thicker but clearer lines
+  pixels: 128
+rearrange:
+  mode: modelled
+  modelled:
+    dt: 0.03125                # s per pixel: the image spans 4 s
+    piece_px: 8                # px, length of a contour piece: templates of 0.25 s at most

@@ -12,20 +12,63 @@ STRUCTURES = {"chirp_z": 6.0, "ridge_low": 3.0, "ridge_high": 6.0, "min_pixels":
               "object_radius": 2, "deform": 2, "chirps": 1,
               "contours": "auto"}
 
+# Modelled mode defaults (gwarhol/modelled.py). dt (s): duration of an image pixel, short so that a template is short and its SNR is
+# gathered in a loud moment; piece_px: length of a contour piece; max_duration (s): longest template allowed; contours: auto (ml for
+# photos, strokes for drawings) | ml | strokes; max_curves, min_curve (px): lines kept; ml only: edge_level (DexiNed probability of an
+# edge), separation (px between two lines), subject_only (lines outside the salient subject dropped: the background); lam_step,
+# shifts_px, stretches: the bank around the pieces; chisq_bins: 0 or 1 = no chi-squared; tile_stretch: with q: auto, most the tiles are
+# drawn out along a piece; followup: triggers per piece compared with the template in the spectrogram (1 = the best reweighted SNR
+# alone); blend_px: width of the mosaic's seams; gamma: tone curve of the spectrograms (> 1: darker noise); growth_steps: images of growth.gif, each from
+# twice the data of the one before (1: none).
+MODELLED = {"dt": 0.03125, "piece_px": 8, "max_duration": 1.0, "contours": "auto", "max_curves": 60, "min_curve": 5, "edge_level": 0.5, "separation": 2.0,
+            "subject_only": True, "lam_step": 0.5, "shifts_px": [0], "stretches": [1.0], "snr_threshold": 4.5, "chisq_bins": 4,
+            "tile_stretch": 3.0, "followup": 50, "blend_px": 2.5, "gamma": 1.5, "growth_steps": 6}
 
-def load_config(path):
+
+# Files a run can write, by command; all of them unless switched off (outputs: {name: false}, or --skip name). run.json always is.
+OUTPUTS = {"structure": ("output", "animation", "permutations", "channels", "source", "target", "summary"),
+           "modelled": ("output", "output_all", "channels", "control", "target", "summary", "reconstruction", "growth", "quality", "templates",
+                        "bank", "match", "timeline", "fits", "chisq", "qq", "sound")}
+
+
+def load_config(path, command=None):
+    """command: structure | modelled, refused if the config's mode is the other's; None: whichever the mode asks for."""
     c = yaml.safe_load(open(path))
+    if not isinstance(c, dict):
+        raise ValueError("not a GWarhol config")
+    r = c.setdefault("rearrange", {})
+    r["mode"] = r.get("mode", "modelled" if command == "modelled" else "per_channel")
+    if r["mode"] not in ("structures", "per_channel", "joint", "modelled"):
+        raise ValueError(f"unknown mode {r['mode']}")
+    needs = "modelled" if r["mode"] == "modelled" else "structure"
+    if command not in (None, needs):
+        raise ValueError(f"its mode is {r['mode']}: run GWarhol {needs}")
+    on = c.get("outputs") or {}
+    if set(on) - set(OUTPUTS[needs]) or not all(isinstance(v, bool) for v in on.values()):
+        raise ValueError(f"outputs takes true or false for: {', '.join(OUTPUTS[needs])}")
+    c["outputs"] = {**dict.fromkeys(OUTPUTS[needs], True), **on}
     d, t = c["data"], c["transform"]
-    c["rearrange"]["lambda"] = [float(x) for x in c["rearrange"]["lambda"]]
-    t["emax"], t["frange"] = float(t["emax"]), [float(x) for x in t["frange"]]
+    c["rearrange"]["lambda"] = [float(x) for x in c["rearrange"].get("lambda", [0])]
+    t["emax"], t["frange"] = float(t.get("emax", 25)), [float(x) for x in t["frange"]]
     t["equalise"] = bool(t.get("equalise", True))
-    r = c["rearrange"]
-    r["mode"] = r.get("mode", "per_channel")
     if r["mode"] == "joint" and 0 in r["lambda"]:
         raise ValueError("joint mode needs lambda > 0 (lambda = 0 is a full 3D assignment, too large at 128 x 128)")
     if r["mode"] == "structures":
         r["structures"] = {**STRUCTURES, **r.get("structures", {})}
     n = t["pixels"]
+    if r["mode"] == "modelled":
+        t["q"] = 0.0 if t.get("q", "auto") == "auto" else float(t["q"])     # 0: adapted to each piece
+        # the span is searched, not shown: any length
+        r["modelled"] = {**MODELLED, **r.get("modelled", {})}
+        if set(r["modelled"]) != set(MODELLED):
+            raise ValueError(f"unknown modelled options: {sorted(set(r['modelled']) - set(MODELLED))}")
+        if "mdc" in d:
+            raise ValueError("modelled mode reads detector strain only (no data.mdc)")
+        if d["source"] == "event":
+            d["event_gps"], d["window"] = float(d["event_gps"]), [float(x) for x in d["window"]]
+        else:
+            d["interval"] = [float(x) for x in d["interval"]]
+        return c
     if d["source"] == "event":
         d["event_gps"], d["window"] = float(d["event_gps"]), [float(x) for x in d["window"]]
         if abs(d["window"][1] - d["window"][0] - n * DT) > 1e-6:

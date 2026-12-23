@@ -103,39 +103,110 @@ def _close_loop(c, pts):
     return np.concatenate([c, np.array(back[::-1], float)]), True
 
 
-def ml_curves(path, kind, n, fill):
+def _ml_maps(path, kind, fill, crop=None):
+    """DexiNed edge probability and U^2-Net subject probability, both (ML_PX, ML_PX), row 0 at the top."""
     import torch                                                      # heavy: only when ML contours are asked for
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     from kornia.models.dexined import DexiNed
     from PIL import Image
-    big = load_target(path, kind, ML_PX, fill)[:, ::-1].copy()       # row 0 at the top for the networks
+    big = load_target(path, kind, ML_PX, fill, crop)[:, ::-1].copy()       # row 0 at the top for the networks
     x = torch.tensor(big[None] * 255, dtype=torch.float32, device=dev)
     c3 = lambda v: torch.tensor(v, device=dev)[None, :, None, None]
     with torch.no_grad():
         edge = torch.sigmoid(DexiNed(pretrained=True).eval().to(dev)(x[:, [2, 1, 0]] - c3(BGR_MEAN)))[0, 0].cpu().numpy()
+    sal = np.asarray(Image.fromarray((_u2net(big) * 255).astype(np.uint8)).resize((ML_PX, ML_PX), Image.BILINEAR)) / 255
+    return edge, sal
+
+
+def ml_curves(path, kind, n, fill):
+    from PIL import Image
+    edge, sal = _ml_maps(path, kind, fill)
     f = ML_PX // n
     edge = edge.reshape(n, f, n, f).max((1, 3))[::-1]                   # back to the target's frame
-    sal = np.asarray(Image.fromarray((_u2net(big) * 255).astype(np.uint8)).resize((n, n), Image.BILINEAR)) / 255
-    fg = sal[::-1] > 0.5
+    fg = np.asarray(Image.fromarray((sal * 255).astype(np.uint8)).resize((n, n), Image.BILINEAR))[::-1] / 255 > 0.5
     curves, taken = (_outline(fg) if fg.any() and not fg.all() else []), np.zeros((n, n), bool)
     for c, _ in curves:
         taken[np.clip(np.round(c[:, 0]).astype(int), 0, n - 1), np.clip(np.round(c[:, 1]).astype(int), 0, n - 1)] = True
     return curves + chain(skeletonize(edge > EDGE_LEVEL) & ~ndimage.binary_dilation(taken, iterations=GAP))
 
 
-def chain(rest):
-    """Skeleton pixels -> up to MAX_CURVES curves: the longest path of the largest remaining piece, removed with a GAP band, repeated."""
+def trace(edge, level, turn=50):
+    """Edge map -> all its lines, at the map's resolution: the skeleton is cut at its junctions into branches, and two branches that
+    meet are joined again when the line goes through (turn < turn deg), the straightest pairs first. [(points (k, 2), closed)]."""
+    sk = skeletonize(edge > level)
+    eight = np.ones((3, 3), int)
+    cross = sk & (ndimage.convolve(sk.astype(int), eight, mode="constant") > 3)          # itself and more than two neighbours
+    lab, k = ndimage.label(sk & ~cross, structure=eight)
+    curves, lines = [], []
+    for i, box in enumerate(ndimage.find_objects(lab)):
+        pts = np.argwhere(lab[box] == i + 1)
+        if len(pts) >= 3:
+            c, closed = _close_loop(_longest_path(pts), pts)           # a loop without junction is a line of its own
+            (lines if closed else curves).append((c + [box[0].start, box[1].start], True) if closed else c + [box[0].start, box[1].start])
+    if not curves:
+        return lines
+    tip = lambda c: (c[0], c[0] - c[min(8, len(c) - 1)])               # end and outward direction
+    ends = [tip(c[::o]) for c in curves for o in (1, -1)]              # end 2 i: start of curve i, 2 i + 1: its end
+    pos, out = np.array([e[0] for e in ends]), np.array([e[1] for e in ends])
+    out /= np.linalg.norm(out, axis=1, keepdims=True)
+    pairs = cKDTree(pos).query_pairs(6.0, output_type="ndarray")
+    cost = -(out[pairs[:, 0]] * out[pairs[:, 1]]).sum(1) if len(pairs) else np.zeros(0)  # 1: straight on
+    link = {}
+    for j in np.argsort(-cost):
+        a, b = map(int, pairs[j])
+        if cost[j] > np.cos(np.radians(turn)) and a not in link and b not in link:
+            link[a], link[b] = b, a
+    done = set()
+    for start in [e for e in range(len(ends)) if e not in link] + list(range(len(ends))):    # open lines first, then loops
+        if start // 2 in done:
+            continue
+        e, parts = start, []
+        while e // 2 not in done:
+            done.add(e // 2)
+            parts.append(curves[e // 2][::1 if e % 2 == 0 else -1])
+            if e ^ 1 not in link:
+                break
+            e = link[e ^ 1]
+        c = np.concatenate(parts)
+        lines.append((c, bool(len(c) > 20 and np.hypot(*(c[0] - c[-1])) < 6)))
+    return lines
+
+
+def feature_curves(path, kind, n, fill, m, crop=None):
+    """Main lines of a photo, for the modelled mode, in the target's frame: traced on the full resolution edge map (eyes, mouth and nose
+    vanish at 128 pixels), then taken by decreasing strength (sum of the edge probability along the line); the parts of a line closer
+    than m["separation"] px to those already taken are dropped, and the lines outside the subject if m["subject_only"]."""
+    edge, sal = _ml_maps(path, kind, fill, crop)
+    f = ML_PX / n
+    if m["subject_only"] and (sal > 0.5).any():
+        edge = edge * ndimage.binary_dilation(sal > 0.5, iterations=int(2 * f))
+    lines = trace(edge, m["edge_level"])
+    power = [edge[tuple(c.astype(int).T)].sum() for c, _ in lines]
+    kept, taken = [], np.zeros((0, 2))
+    for j in np.argsort(power)[::-1]:
+        c, closed = lines[j]
+        c = np.c_[n - (c[:, 0] + 0.5) / f - 0.5, (c[:, 1] + 0.5) / f - 0.5]
+        free = np.ones(len(c), bool) if len(taken) == 0 else cKDTree(taken).query(c)[0] > m["separation"]
+        for p in np.split(np.arange(len(c)), np.flatnonzero(np.diff(free.astype(int))) + 1):
+            if free[p[0]] and np.hypot(*np.diff(c[p], axis=0).T).sum() >= m["min_curve"] and len(kept) < m["max_curves"]:
+                kept.append((c[p], closed and len(p) == len(c)))
+        taken = np.concatenate([taken] + [c[free]])
+    return kept
+
+
+def chain(rest, max_curves=MAX_CURVES, min_curve=MIN_CURVE):
+    """Skeleton pixels -> up to max_curves curves: the longest path of the largest remaining piece, removed with a GAP band, repeated."""
     curves, rest = [], rest.copy()
-    while len(curves) < MAX_CURVES:
+    while len(curves) < max_curves:
         lab, k = ndimage.label(rest, structure=np.ones((3, 3)))
         if k == 0:
             break
         sizes = np.bincount(lab.ravel())[1:]
-        if sizes.max() < MIN_CURVE:
+        if sizes.max() < min_curve:
             break
         pts = np.argwhere(lab == np.argmax(sizes) + 1)
         c = _longest_path(pts)
-        if len(c) >= MIN_CURVE:
+        if len(c) >= min_curve:
             curves.append(_close_loop(c, pts))
             band = np.zeros_like(rest); band[c[:, 0].astype(int), c[:, 1].astype(int)] = True
             rest &= ~ndimage.binary_dilation(band, iterations=GAP)
