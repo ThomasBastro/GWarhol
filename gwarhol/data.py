@@ -42,6 +42,17 @@ def strain(det, gps0, gps1):
     return finite(ts, det, a, b), "GWOSC (public)"
 
 
+def valid_segments(det, gps0, gps1):
+    """Stretches [a, b] of [gps0, gps1] where the detector has public data (GWOSC timeline <det>_DATA)."""
+    from gwosc.timeline import get_segments
+    a, b = math.floor(gps0), math.ceil(gps1)
+    for f in glob.glob(f"{CACHE}/{det}_*.hdf5"):                       # cached strain was checked finite: no query needed
+        f0, f1 = map(int, re.search(r"_(\d+)-(\d+)\.hdf5", f).group(1, 2))
+        if f0 <= a and b <= f1:
+            return [(a, b)]
+    return [(max(a, s), min(b, e)) for s, e in get_segments(f"{det}_DATA", a, b)]
+
+
 # Einstein Telescope mock data challenge (gwmock, ~/SCOPE/pipelines/cbc/generate_mdc2.py): one day of the Sardinian triangle,
 # each component in its own files <dir>/<COMPONENT>/E-<ifo>_SARD_STRAIN_<COMPONENT>-<gps>-4096.hdf5, dataset <ifo>_SARD:STRAIN.
 MDC_T0, MDC_FILE = 1000000000, 4096     # GPS start of the day, s per file

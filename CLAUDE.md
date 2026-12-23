@@ -10,9 +10,13 @@ image's curves (`gwarhol/contours.py`: iso-line for drawings; U²-Net subject ou
 sorted into the free places (`lambda: [0]`). The reference config is
 `examples/jhon_rod/config_deform.yaml`. `per_channel` and `joint` (plain obamify-style assignment) are kept for comparison.
 
+**Modelled mode** (`rearrange.mode: modelled`, `gwarhol/modelled.py`, `gwarhol/approximant.py`) is a separate path, not a permutation: the
+image's contours are the templates of a `pycbc_inspiral` search and the output is a mosaic of the spectrograms at the best triggers.
+Reference config `examples/jhon_rod/config_modelled.yaml`; options `MODELLED` in `gwarhol/config.py`.
+
 ## Commands
 
-Run everything from the repo root: image paths in the configs and checks are relative to it. The interpreter needs `gwpy`; on this Mac the base anaconda Python lacks it, use `~/anaconda3/envs/phd/bin/python` (the `~/venvs/memwb` path in the docstrings belongs to another machine).
+Run everything from the repo root: image paths in the configs and checks are relative to it. On this Mac use the dedicated env `~/anaconda3/envs/gwarhol/bin/python` (everything in `requirements.txt`, PyCBC included) (the `~/venvs/memwb` path in the docstrings belongs to another machine).
 
 ```bash
 pip install -r requirements.txt
@@ -55,6 +59,19 @@ Solver details that are easy to break (`gwarhol/solve.py`):
   near-optimal on real data; the in-place candidates matter: without them the pruned matching can be slower than the full one). In
   structures mode `lambda > 0` is still unusable (over 20 min per channel).
 - Moves are limited to `radius_for(lambda)`, capped at `RADIUS_MAX` = 40 px. Solve time grows with the radius, so small non-zero `lambda` is the slowest case. `share_at_radius_cap` in `run.json` shows whether the limit matters.
+
+Modelled mode details that are easy to break:
+
+- `python -m gwarhol.approximant <args>` is `pycbc_inspiral` with the `GWarhol` approximant registered; nodes, Q and the detector's ASD
+  reach it through the npz named by `GWARHOL_NODES`. t = 0 of a template is the centroid of its track, so a trigger's GPS time is the
+  centroid's column (`column` in `run.json`).
+- `approximant.whitened` and `modelled.amplitude` use the same wave packet (sigma_t = q / 4 pi f) and the same q (`tile_q`, per piece,
+  when `q: auto`; stored as 0); change both or neither.
+- `contours.feature_curves` (modelled) traces at `ML_PX`; `ml_curves` (structures) at the output's resolution, unchanged on purpose.
+- `score` in `run.json` is the correlation of the image with the 1 px wide contours, then the control's (about 0). Compare it only between
+  runs with the same contours and `pixels`.
+- A median or mean over the triggers' spectrograms erases the image (each trigger is in one of them only), hence the mosaic weights.
+- Any change to the ranking or the mosaic must keep `control.png` (same recipe, random times) without lines.
 
 To add a check, define a `check_<name>` function in `gwarhol/checks.py`; it is found by name.
 

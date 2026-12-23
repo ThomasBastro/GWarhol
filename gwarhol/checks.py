@@ -532,6 +532,140 @@ def check_several_chirps():
     assert [round(i["t_c_s"]) for i in info if i["kind"] == "chirp"] == [28], info
 
 
+def _m_cfg():
+    """The modelled mode's defaults at 0.0625 s per pixel, whatever they become, and what run() adds to them."""
+    from gwarhol.config import MODELLED
+    return {**MODELLED, "dt": 0.0625, "piece_px": 8, "rows": 128 / np.log(512 / 35)}
+
+
+def _pieces():
+    """A closed circle (every slope, turning points) of radius 25 px and a slanted line."""
+    from gwarhol.modelled import cut
+    u = np.linspace(0, 2 * np.pi, 160, endpoint=False)
+    return cut([(np.c_[75 + 25 * np.sin(u), 64 + 25 * np.cos(u)], True), (np.c_[np.linspace(15, 40, 30), np.linspace(30, 60, 30)], False)],
+               _m_cfg(), 128, [35, 512])
+
+
+def check_modelled_nodes():
+    """The approximant gives back every node exactly, and between two nodes stays between them (spline in lam)."""
+    from gwarhol.approximant import track
+    for nodes, _ in _pieces():
+        for i, p in enumerate(nodes):
+            assert np.array_equal(track(nodes, i), np.c_[p[:, 0], np.exp(p[:, 1])])
+        near = track(nodes, 1 + 1e-5)
+        assert np.abs(near - track(nodes, 1)).max() < 1e-2, "the spline does not go through its nodes"
+
+
+def check_modelled_track():
+    """The spectrogram of every template is bright on its contour, at fixed q and at the q adapted to the piece: 90 % of the track above
+    half the mean track level, the brightest pixel within 3 px. The adapted q makes flat pieces thinner than q = 16 does."""
+    from scipy.ndimage import maximum_filter
+    from gwarhol.modelled import distance, picture, pixels
+    m, width = _m_cfg(), {}
+    for q in (16.0, 0.0):
+        for c, (nodes, cols) in enumerate(_pieces()):
+            for i in range(0, len(nodes), 3):
+                trig = {"curve": 0, "lam": i, "dlnf": 0.0, "stretch": 1.0, "column": cols[i]}
+                a, tr = picture(trig, [(nodes, cols)], m, 128, [35, 512], q)
+                p = pixels(trig, [(nodes, cols)], m, 128, [35, 512])
+                d = distance(p, 128)
+                on = maximum_filter(a, 3)[d < 0.75]                    # the tiles can be thinner than a pixel
+                assert (on > 0.5 * on.mean()).mean() > 0.9, (q, c, i, on / on.mean())
+                assert d.ravel()[a.argmax()] < 3, (q, c, i, d.ravel()[a.argmax()])
+                if np.ptp(p[:, 0]) < 2:
+                    width[q] = np.sqrt((a ** 2 * d ** 2).sum() / (a ** 2).sum())
+    assert width[0.0] < 0.6 * width[16.0], width
+
+
+def check_modelled_noise():
+    """White noise has the same level at every frequency, with the median at 1, whatever the q."""
+    from gwarhol.approximant import track
+    from gwarhol.modelled import amplitude, tiles
+    m, (nodes, _) = _m_cfg(), _pieces()[0]
+    y = np.random.default_rng(0).normal(size=40 * 4096)
+    for i in (0, 5, 10):
+        a = amplitude((y, 0.0, 4096.0), 12.0, m, 128, [35, 512], tiles(track(nodes, i), m, 128, [35, 512], 0.0))
+        assert a.shape == (128, 128) and np.isfinite(a).all() and 0.8 < np.median(a) < 1.3, np.median(a)
+        assert np.ptp(np.median(a.reshape(8, 16 * 128), 1)) < 0.35, np.median(a.reshape(8, 16 * 128), 1)
+
+
+def check_trace_lines():
+    """Two lines that cross and a circle: three curves, each whole (the crossing does not cut the lines), the circle closed."""
+    from skimage.draw import circle_perimeter, line
+    from scipy.ndimage import binary_dilation
+    from gwarhol.contours import trace
+    e = np.zeros((256, 256))
+    e[line(20, 20, 140, 150)] = 1; e[line(140, 30, 30, 160)] = 1; e[circle_perimeter(190, 190, 40)] = 1
+    lines = sorted(trace(binary_dilation(e > 0, iterations=1).astype(float), 0.5), key=lambda x: -len(x[0]))
+    big = [(c, closed) for c, closed in lines if len(c) > 30]
+    assert len(big) == 3, [len(c) for c, _ in lines]
+    assert sorted(closed for _, closed in big) == [False, False, True]
+    for c, closed in big:
+        if not closed:
+            assert np.hypot(*(c[0] - c[-1])) > 160, (c[0], c[-1])
+
+
+def check_reconstruction_gif():
+    """One frame per trigger; the last one is the final mosaic, the first one the first trigger's spectrogram everywhere."""
+    from PIL import Image
+    from gwarhol.modelled import mosaic
+    from gwarhol.modelled_figures import PANEL, reconstruction
+    rng, n = np.random.default_rng(0), 32
+    maps, yy = [rng.random((n, n)) for _ in range(5)], np.mgrid[:n, :n][0]
+    dists = [np.abs(yy - 6.0 * k) for k in range(5)]
+    trig = [{"detector": "H1", "gps": 1.0, "snr": 5.0, "likeness": 0.1 * k} for k in range(5)]
+    res = {"triggers": trig, "maps": maps, "dists": dists, "tracks": [np.array([[6.0 * k, 3.0]]) for k in range(5)],
+           "image": mosaic(maps, dists, [0] * 5, 4.0, n)}
+    cfg = {"rearrange": {"modelled": {"blend_px": 4.0}}, "transform": {"pixels": n}, "data": {"detectors": ["H1", "L1", "V1"]}}
+    p = os.path.join(TMP, "gwarhol_rec.gif")
+    reconstruction(cfg, res, p)
+    g = Image.open(p)
+    assert g.n_frames == 5
+    for frame, want in ((0, maps[0]), (4, res["image"][0])):
+        g.seek(frame)
+        red = np.asarray(g.convert("RGB"))[44:44 + PANEL, 32 + PANEL:32 + 2 * PANEL, 0]
+        red = red.reshape(n, PANEL // n, n, PANEL // n).mean((1, 3))[::-1] / 255
+        assert np.corrcoef(red.ravel(), np.clip(want / np.quantile(res["image"].max(0), 0.995), 0, 1).ravel())[0, 1] > 0.98
+
+
+def check_modelled_search():
+    """pycbc_inspiral end to end: a node's waveform injected at SNR 20 in coloured Gaussian noise is the loudest trigger, on that node (or a
+    neighbour, half the same contour), at its time, and the chi-squared accepts it."""
+    from gwpy.timeseries import TimeSeries
+    from gwarhol.approximant import tile_q, track, whitened
+    from gwarhol.modelled import candidates, search, triggers, write_bank
+    m, fs, T, tc, node = _m_cfg(), 4096, 256, 131.3, 7
+    pieces = _pieces()
+    tr = track(pieces[0][0], node)
+    x, t0 = whitened(tr, tile_q(tr[:, 1], tr, m["dt"], m["rows"], m["tile_stretch"]), fs)
+    y = np.random.default_rng(0).normal(size=T * fs)
+    k = int(round((tc + t0) * fs)); y[k:k + len(x)] += 20 * x          # unit-variance noise, unit-norm x: optimal SNR 20
+    f = np.fft.rfftfreq(len(y), 1 / fs)
+    y = np.fft.irfft(np.fft.rfft(y) * (1 + (60 / np.maximum(f, 10)) ** 4), len(y)) * 1e-23
+    with tempfile.TemporaryDirectory() as d:
+        bank = write_bank(f"{d}/bank.hdf", pieces, m, 128, [35, 512])
+        proc, out = search("X", TimeSeries(y, t0=1000, sample_rate=fs), 1008, 1000 + T - 8, pieces, f"{d}/bank.hdf", m, 0.0, d)
+        assert proc.wait() == 0, open(f"{d}/X.log").read()[-1500:]
+        t = triggers(out)
+    top = max((c for n in candidates([(0, t)], bank, pieces, 3) for c in n), key=lambda c: c["rank"])
+    assert abs(top["snr"] - 20) < 3 and abs(top["node"] - node) <= 1 and abs(top["gps"] - 1000 - tc) < 0.1 and top["chisq"] < 3, top
+
+
+def check_modelled_config():
+    """Defaults filled in, any window length accepted, a misspelt option refused."""
+    from gwarhol.config import load_config
+    text = open("examples/jhon_rod/config_modelled.yaml").read()
+    c = load_config("examples/jhon_rod/config_modelled.yaml")
+    assert c["rearrange"]["modelled"]["chisq_bins"] == 4 and c["data"]["window"] == [-1800.0, 1800.0]
+    p = os.path.join(TMP, "gwarhol_modelled.yaml")
+    open(p, "w").write(text.replace("piece_px", "piece_pix"))
+    try:
+        load_config(p)
+    except ValueError:
+        return
+    raise AssertionError("misspelt option accepted")
+
+
 if __name__ == "__main__":
     names = sys.argv[1:] or [k[6:] for k in list(globals()) if k.startswith("check_")]
     for n in names:

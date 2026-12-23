@@ -18,11 +18,15 @@ STRIDE = 4              # columns (1 s) between candidate windows in interval mo
 cfg = load_config(sys.argv[1])
 os.makedirs(cfg["output_dir"], exist_ok=True)
 n, d = cfg["transform"]["pixels"], cfg["data"]
-tgt = load_target(cfg["input"]["image"], cfg["input"]["kind"], n, cfg["input"].get("fill", "white"))
+tgt = load_target(cfg["input"]["image"], cfg["input"]["kind"], n, cfg["input"].get("fill", "white"), cfg["input"].get("crop"))
 if d["source"] == "event":
     gps0, gps1 = d["event_gps"] + d["window"][0], d["event_gps"] + d["window"][1]
 else:
     gps0, gps1 = d["interval"]
+if cfg["rearrange"]["mode"] == "modelled":                            # matched-filter search with the image's contours as templates
+    from gwarhol import modelled
+    modelled.write(cfg, tgt, modelled.run(cfg, tgt, gps0, gps1))
+    sys.exit()
 maps, sources = [], {}
 for det in d["detectors"]:
     ts, sources[det] = mdc_strain(det, gps0 - PAD, gps1 + PAD, d["mdc"], d["event_gps"]) if "mdc" in d else strain(det, gps0 - PAD, gps1 + PAD)

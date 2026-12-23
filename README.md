@@ -56,6 +56,73 @@ For comparison, the plain obamify-style rearrangement (`mode: per_channel`, ever
   <img src="examples/lying_figure_red/output/anim_lambda0.001.gif" width="45%" alt="lying figure, per_channel">
 </p>
 
+## Modelled mode
+
+`mode: modelled` turns the problem round: the pixels are not moved to the image, the image is **searched for in the data**, as a CBC
+signal is. The result does not match the image exactly; it is the detectors' best match to it, on real noise.
+
+1. **Contours.** The background is dropped (U²-Net) and the image reduced to its lines, strongest first, traced on the full
+   resolution edge map (DexiNed) so that eyes, nose and mouth survive; for a drawing, the middle of its strokes. The lines are cut
+   into short overlapping pieces.
+2. **Templates.** With `dt` seconds per column and a log frequency axis, a piece is a track f(t). It becomes a waveform as a chain of
+   wave packets whose phase advances by 2π f dt, so any shape works (flat, vertical, closed), and is coloured by the detector's noise
+   spectrum. The templates are short on purpose: a short one gathers its SNR in one loud moment, which can be seen. For the same reason
+   the wave packets (and the Q of the spectrogram the piece is shown in) are drawn out along the piece, `q: auto`: at one fixed Q a flat
+   piece is spread over dozens of time-frequency tiles and disappears.
+3. **Approximant and bank.** `GWarhol` is a PyCBC approximant with parameters (contour, position `lam` along it, frequency shift,
+   time stretch): a cubic spline in `lam` that goes exactly through the pieces.
+4. **Search.** `pycbc_inspiral` runs on each detector alone. Triggers are ranked by the SNR corrected for the varying noise level and
+   reweighted by the chi-squared; the `followup` best ones of each piece are compared with the template's own spectrogram, and
+   the most alike is kept, whatever its detector.
+5. **Image.** A mosaic of the spectrograms at these triggers, each on its own colour scale and weighing most near its own piece, in
+   the colour of its detector. No contour is drawn and nothing is masked: `control.png`, the same recipe at random times, shows no
+   line (only the grain of the noise changes from place to place, as the Q does). (The pieces are still chosen among thousands of triggers: this finds shapes in noise and glitches, not signals.)
+
+```bash
+python -m gwarhol examples/jhon_rod/config_modelled.yaml
+```
+
+```yaml
+data:
+  detectors: [H1, L1, V1]
+  source: event                # event (event_gps + window) | interval ([gps0, gps1]): the data searched, from GWOSC
+  event_gps: 1187008882.43
+  window: [-1800, 1800]        # any length; stretches without data are skipped
+transform:
+  q: auto                      # adapted to each piece | a number
+  frange: [35, 300]            # Hz; a lower maximum means fewer tiles per piece: clearer, thicker lines (above 500 the top fades)
+  pixels: 128                  # 192 (with dt and the lengths in pixels scaled) keeps small features apart
+rearrange:
+  mode: modelled
+  modelled:                    # defaults shown
+    dt: 0.03125                # s per pixel (the image spans pixels x dt)
+    piece_px: 8                # px, length of a contour piece
+    max_duration: 1.0          # s, longer templates are refused
+    contours: auto             # auto (ml for photos, strokes for drawings) | ml | strokes
+    max_curves: 60             # lines kept
+    min_curve: 5               # px, shortest line kept
+    edge_level: 0.5            # ml: edge probability of a line (lower: more detail)
+    separation: 2.0            # ml: px, least distance between two lines
+    subject_only: true         # ml: lines outside the main subject dropped
+    lam_step: 0.5              # bank: spacing along a contour, in pieces
+    shifts_px: [0]             # bank: frequency shifts, in pixels, e.g. [-1, 0, 1]
+    stretches: [1.0]           # bank: time stretches, e.g. [0.9, 1, 1.1]
+    snr_threshold: 4.5
+    chisq_bins: 4
+    tile_stretch: 3.0          # q: auto: most the tiles are drawn out along a piece
+    followup: 50               # triggers per piece compared with the template (1: best reweighted SNR alone)
+    blend_px: 2.5              # width of the mosaic's seams
+    gamma: 1.5                 # > 1 darkens the noise
+```
+
+`input.crop: [left, top, right, bottom]` (fractions, optional) uses a part of the image: let a face fill it.
+
+Outputs: `output.png` (detectors in colour), `output_all.png` (detectors summed), `control.png`, `channels.png`, `summary.png`,
+`reconstruction.gif`, `templates.png` (six templates: contour, waveform, spectrogram, data), `bank.png` (all the templates; SNR and
+likeness of the triggers),
+`run.json` (every trigger: detector, GPS time, SNR, chi-squared, template) and `search/` (bank, triggers and logs; not in the repo).
+One hour of three detectors takes about 1 min for jhon_rod (141 templates), 2 to 3 min for a photo, once the strain is cached.
+
 ## Run
 
 ```bash
