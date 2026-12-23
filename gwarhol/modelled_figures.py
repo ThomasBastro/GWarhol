@@ -375,9 +375,13 @@ def sound(cfg, res, path_templates, path_data):
 
 
 def write(cfg, res, out):
+    on = cfg["outputs"]
     for f in (templates, bank, timeline, fits, chisq, qq, match, quality):
-        f(cfg, res, f"{out}/{f.__name__}.png")
-    reconstruction(cfg, res, f"{out}/reconstruction.gif")
-    if len(res["growth"]) > 1:
+        if on[f.__name__]:
+            f(cfg, res, f"{out}/{f.__name__}.png")
+    if on["reconstruction"]:
+        reconstruction(cfg, res, f"{out}/reconstruction.gif")
+    if on["growth"] and len(res["growth"]) > 1:
         growth(cfg, res, f"{out}/growth.gif")
-    sound(cfg, res, f"{out}/templates.wav", f"{out}/data.wav")
+    if on["sound"]:
+        sound(cfg, res, f"{out}/templates.wav", f"{out}/data.wav")

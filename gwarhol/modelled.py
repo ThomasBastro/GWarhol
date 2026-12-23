@@ -296,7 +296,7 @@ def run(cfg, tgt, gps0, gps1):
     rng, rand, rlike, growth = np.random.default_rng(0), [], [], []
     with ThreadPoolExecutor(6) as pool:
         kept = select(trigs)
-        for k in range(m["growth_steps"] - 1, 0, -1):                  # the same search on the middle 1/2^k of the span
+        for k in range(m["growth_steps"] - 1 if cfg["outputs"]["growth"] else 0, 0, -1):                  # the same search on the middle 1/2^k of the span
             half_span = (gps1 - gps0) / 2 ** (k + 1)
             inside = [np.abs(t["time"] - (gps0 + gps1) / 2) < half_span for _, t in trigs]
             part = select([(i, {x: v[ok] for x, v in t.items()}) for (i, t), ok in zip(trigs, inside)])
@@ -323,20 +323,9 @@ def run(cfg, tgt, gps0, gps1):
     return res
 
 
-def write(cfg, tgt, res):
-    """output.png, output_all.png (detectors summed), control.png (the same at random times), channels.png, summary.png, the figures of modelled_figures.py, run.json (every trigger)."""
-    import json
-    from PIL import Image
-    from gwarhol import modelled_figures
-    from gwarhol.animate import SCALE
-    from gwarhol.report import CHANNEL_COLOURS, PRD, channel_figure, plt, rgb
-    out, n, dets = cfg["output_dir"], tgt.shape[1], cfg["data"]["detectors"]
-    img = np.clip(res["image"] / np.quantile(res["image"].max(0), 0.995), 0, 1)
-    top = np.quantile(res["image"].sum(0), 0.995)                     # one scale for the image and its control
-    grey, ctl = (plt.get_cmap("magma")(np.clip(res[k].sum(0) / top, 0, 1))[..., :3].transpose(2, 0, 1) for k in ("image", "control"))
-    for name, x in (("output", img), ("output_all", grey), ("control", ctl), ("target", tgt)):
-        Image.fromarray(rgb(x)).resize((n * SCALE, n * SCALE), Image.NEAREST).save(f"{out}/{name}.png")
-    channel_figure(cfg, img, f"{out}/channels.png")
+def summary(cfg, tgt, res, img, grey, ctl, path):
+    """Target, templates in the colour of their best detector, image, detectors summed, control."""
+    from gwarhol.report import CHANNEL_COLOURS, PRD, plt
     plt.rcParams.update(PRD)
     fig, ax = plt.subplots(1, 5, figsize=(9.0, 2.1), layout="constrained")
     for a, x, t in zip(ax, (tgt, np.zeros_like(tgt), img, grey, ctl),
@@ -344,9 +333,30 @@ def write(cfg, tgt, res):
         a.imshow(x.transpose(1, 2, 0), origin="lower", interpolation="nearest")
         a.set_xlabel(t); a.set_xticks([]); a.set_yticks([])
     for c, p in zip(res["triggers"], res["tracks"]):
-        ax[1].plot(p[:, 1], p[:, 0], color=CHANNEL_COLOURS[dets.index(c["detector"])], lw=1)
-    fig.savefig(f"{out}/summary.png", dpi=200)
+        ax[1].plot(p[:, 1], p[:, 0], color=CHANNEL_COLOURS[cfg["data"]["detectors"].index(c["detector"])], lw=1)
+    fig.savefig(path, dpi=200)
     plt.close(fig)
+
+
+def write(cfg, tgt, res):
+    """run.json (every trigger) and the outputs that are on: output.png, output_all.png (detectors summed), control.png (the same at random
+    times), target.png, channels.png, summary.png and the figures of modelled_figures.py."""
+    import json
+    from PIL import Image
+    from gwarhol import modelled_figures
+    from gwarhol.animate import SCALE
+    from gwarhol.report import channel_figure, plt, rgb
+    out, n, dets, on = cfg["output_dir"], tgt.shape[1], cfg["data"]["detectors"], cfg["outputs"]
+    img = np.clip(res["image"] / np.quantile(res["image"].max(0), 0.995), 0, 1)
+    top = np.quantile(res["image"].sum(0), 0.995)                     # one scale for the image and its control
+    grey, ctl = (plt.get_cmap("magma")(np.clip(res[k].sum(0) / top, 0, 1))[..., :3].transpose(2, 0, 1) for k in ("image", "control"))
+    for name, x in (("output", img), ("output_all", grey), ("control", ctl), ("target", tgt)):
+        if on[name]:
+            Image.fromarray(rgb(x)).resize((n * SCALE, n * SCALE), Image.NEAREST).save(f"{out}/{name}.png")
+    if on["channels"]:
+        channel_figure(cfg, img, f"{out}/channels.png")
+    if on["summary"]:
+        summary(cfg, tgt, res, img, grey, ctl, f"{out}/summary.png")
     json.dump({"config": cfg, **{k: res[k] for k in ("sources", "templates", "score", "likeness", "triggers")},
                "growth": [{k: v for k, v in g.items() if k != "image"} for g in res["growth"]]}, open(f"{out}/run.json", "w"), indent=1)
     modelled_figures.write(cfg, res, out)
@@ -354,3 +364,11 @@ def write(cfg, tgt, res):
     print(f"{len(snr)} triggers, SNR median {np.median(snr):.1f}, max {max(snr):.1f}; " +
           ", ".join(f"{d} {sum(c['detector'] == d for c in res['triggers'])}" for d in dets) +
           f"; likeness {res['likeness'][0]:.2f} (random times {res['likeness'][1]:.2f}); image score {res['score'][0]:.3f} (random times {res['score'][1]:.3f})", flush=True)
+
+
+def main(cfg):
+    from gwarhol.data import span
+    from gwarhol.image import load_target
+    i = cfg["input"]
+    tgt = load_target(i["image"], i["kind"], cfg["transform"]["pixels"], i.get("fill", "white"), i.get("crop"))
+    write(cfg, tgt, run(cfg, tgt, *span(cfg["data"])))

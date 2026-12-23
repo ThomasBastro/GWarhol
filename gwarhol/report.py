@@ -63,23 +63,8 @@ def source_panel(ax, src, info, frange):
                         va="center")
 
 
-def write(cfg, tgt, src, solved, info):
-    out_dir, n = cfg["output_dir"], src.shape[1]
-    res = []
-    for lam, perms in solved:
-        out = apply(src, perms)
-        tag = f"lambda{lam:g}"
-        Image.fromarray(rgb(out)).resize((n * SCALE, n * SCALE), Image.NEAREST).save(f"{out_dir}/output_{tag}.png")
-        save_gif(src, perms, f"{out_dir}/anim_{tag}.gif", info.get("blocks"))
-        np.savez(f"{out_dir}/perms_{tag}.npz", *[p.astype(np.int32) for p in perms])
-        channel_figure(cfg, out, f"{out_dir}/channels_{tag}.png")
-        d = np.concatenate([moves(p, n) for p in perms])
-        res.append({"lambda": lam, "r": round(fidelity(out, tgt), 4), "mean_move_px": round(float(d.mean()), 2),
-                    "share_at_radius_cap": round(float((d >= radius_for(lam) - 0.5).mean()), 4) if lam > 0 else 0.0, "out": out})
-        print(f"lambda {lam:g}: r {res[-1]['r']:.3f}, mean move {res[-1]['mean_move_px']:.1f} px, at cap {res[-1]['share_at_radius_cap']:.4f}",
-              flush=True)
-    Image.fromarray(rgb(src)).resize((n * SCALE, n * SCALE), Image.NEAREST).save(f"{out_dir}/source.png")
-    Image.fromarray(rgb(tgt)).resize((n * SCALE, n * SCALE), Image.NEAREST).save(f"{out_dir}/target.png")
+def summary(cfg, tgt, src, res, info):
+    """Target, source Q-transform, one output per lambda."""
     plt.rcParams.update(PRD)
     k = 2 + len(res)
     fig, ax = plt.subplots(1, k, figsize=(7.0, 7.0 / k * 1.2), layout="constrained")
@@ -90,7 +75,35 @@ def write(cfg, tgt, src, solved, info):
     for i, a in enumerate(ax):
         if i != 1:
             a.set_xticks([]); a.set_yticks([])
-    fig.savefig(f"{out_dir}/summary.png", dpi=200)
+    fig.savefig(f"{cfg['output_dir']}/summary.png", dpi=200)
     plt.close(fig)
+
+
+def write(cfg, tgt, src, solved, info):
+    out_dir, n, on = cfg["output_dir"], src.shape[1], cfg["outputs"]
+    png = lambda x, name: Image.fromarray(rgb(x)).resize((n * SCALE, n * SCALE), Image.NEAREST).save(f"{out_dir}/{name}.png")
+    res = []
+    for lam, perms in solved:
+        out = apply(src, perms)
+        tag = f"lambda{lam:g}"
+        if on["output"]:
+            png(out, f"output_{tag}")
+        if on["animation"]:
+            save_gif(src, perms, f"{out_dir}/anim_{tag}.gif", info.get("blocks"))
+        if on["permutations"]:
+            np.savez(f"{out_dir}/perms_{tag}.npz", *[p.astype(np.int32) for p in perms])
+        if on["channels"]:
+            channel_figure(cfg, out, f"{out_dir}/channels_{tag}.png")
+        d = np.concatenate([moves(p, n) for p in perms])
+        res.append({"lambda": lam, "r": round(fidelity(out, tgt), 4), "mean_move_px": round(float(d.mean()), 2),
+                    "share_at_radius_cap": round(float((d >= radius_for(lam) - 0.5).mean()), 4) if lam > 0 else 0.0, "out": out})
+        print(f"lambda {lam:g}: r {res[-1]['r']:.3f}, mean move {res[-1]['mean_move_px']:.1f} px, at cap {res[-1]['share_at_radius_cap']:.4f}",
+              flush=True)
+    if on["source"]:
+        png(src, "source")
+    if on["target"]:
+        png(tgt, "target")
+    if on["summary"]:
+        summary(cfg, tgt, src, res, info)
     json.dump({"config": cfg, **{k_: v for k_, v in info.items() if k_ not in ("time_axis", "blocks")},
                "results": [{k_: v for k_, v in r.items() if k_ != "out"} for r in res]}, open(f"{out_dir}/run.json", "w"), indent=1)

@@ -25,14 +25,32 @@ MODELLED = {"dt": 0.03125, "piece_px": 8, "max_duration": 1.0, "contours": "auto
             "tile_stretch": 3.0, "followup": 50, "blend_px": 2.5, "gamma": 1.5, "growth_steps": 6}
 
 
-def load_config(path):
+# Files a run can write, by command; all of them unless switched off (outputs: {name: false}, or --skip name). run.json always is.
+OUTPUTS = {"structure": ("output", "animation", "permutations", "channels", "source", "target", "summary"),
+           "modelled": ("output", "output_all", "channels", "control", "target", "summary", "reconstruction", "growth", "quality", "templates",
+                        "bank", "match", "timeline", "fits", "chisq", "qq", "sound")}
+
+
+def load_config(path, command=None):
+    """command: structure | modelled, refused if the config's mode is the other's; None: whichever the mode asks for."""
     c = yaml.safe_load(open(path))
+    if not isinstance(c, dict):
+        raise ValueError("not a GWarhol config")
+    r = c.setdefault("rearrange", {})
+    r["mode"] = r.get("mode", "modelled" if command == "modelled" else "per_channel")
+    if r["mode"] not in ("structures", "per_channel", "joint", "modelled"):
+        raise ValueError(f"unknown mode {r['mode']}")
+    needs = "modelled" if r["mode"] == "modelled" else "structure"
+    if command not in (None, needs):
+        raise ValueError(f"its mode is {r['mode']}: run GWarhol {needs}")
+    on = c.get("outputs") or {}
+    if set(on) - set(OUTPUTS[needs]) or not all(isinstance(v, bool) for v in on.values()):
+        raise ValueError(f"outputs takes true or false for: {', '.join(OUTPUTS[needs])}")
+    c["outputs"] = {**dict.fromkeys(OUTPUTS[needs], True), **on}
     d, t = c["data"], c["transform"]
     c["rearrange"]["lambda"] = [float(x) for x in c["rearrange"].get("lambda", [0])]
     t["emax"], t["frange"] = float(t.get("emax", 25)), [float(x) for x in t["frange"]]
     t["equalise"] = bool(t.get("equalise", True))
-    r = c["rearrange"]
-    r["mode"] = r.get("mode", "per_channel")
     if r["mode"] == "joint" and 0 in r["lambda"]:
         raise ValueError("joint mode needs lambda > 0 (lambda = 0 is a full 3D assignment, too large at 128 x 128)")
     if r["mode"] == "structures":

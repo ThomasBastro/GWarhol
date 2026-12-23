@@ -25,3 +25,6 @@ examples/*/output_deform*/run.log
 examples/*/output_modelled*/
 !examples/jhon_rod/output_modelled/
 examples/*/output*/search/
+
+# pip install -e .
+*.egg-info/

@@ -697,6 +697,38 @@ def check_modelled_rows():
     assert np.allclose(full[30:50], amplitude(w, 12.0, m, 128, [35, 512], q, rows=slice(30, 50)))
 
 
+def check_outputs_switch():
+    """outputs: all on by default, false switches one off, anything else is refused; the mode must be the command's."""
+    import tempfile
+    from gwarhol.config import OUTPUTS, load_config
+    tmp = tempfile.mkdtemp() + "/c.yaml"
+    assert load_config(_yaml(tmp, BASE))["outputs"] == dict.fromkeys(OUTPUTS["structure"], True)
+    on = load_config(_yaml(tmp, BASE + "outputs: {animation: false}\n"), "structure")["outputs"]
+    assert not on["animation"] and sum(on.values()) == len(on) - 1
+    for text, command in ((BASE + "outputs: {growth: false}\n", None), (BASE + "outputs: {source: 3}\n", None), (BASE.replace("{lambda", "{mode: joint, lambda"), "modelled")):
+        try:
+            load_config(_yaml(tmp, text), command)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted: {text[-30:]} {command}")
+
+
+def check_cli():
+    """GWarhol structure | modelled: --skip adds to the YAML's outputs, the wrong command and an unknown output are usage errors."""
+    import tempfile
+    from unittest import mock
+    from typer.testing import CliRunner
+    from gwarhol._cli import app
+    tmp = _yaml(tempfile.mkdtemp() + "/c.yaml", BASE.replace("{lambda", "{mode: joint, lambda") + "outputs: {source: false}\n")
+    go = lambda *a: CliRunner().invoke(app, list(a)).exit_code
+    with mock.patch("gwarhol.rearrange.main") as run:
+        assert go("structure", tmp, "--skip", "animation", "--skip", "target") == 0
+        assert [k for k, v in run.call_args[0][0]["outputs"].items() if not v] == ["animation", "source", "target"]
+        run.reset_mock()
+        assert go("modelled", tmp) == go("structure", tmp, "--skip", "growth") == go("structure", "/nowhere.yaml") == 2
+        assert not run.called
+
+
 def check_modelled_config():
     """Defaults filled in, any window length accepted, a misspelt option refused."""
     from gwarhol.config import load_config

@@ -19,8 +19,9 @@ Reference config `examples/jhon_rod/config_modelled.yaml`; options `MODELLED` in
 Run everything from the repo root: image paths in the configs and checks are relative to it. On this Mac use the dedicated env `~/anaconda3/envs/gwarhol/bin/python` (everything in `requirements.txt`, PyCBC included) (the `~/venvs/memwb` path in the docstrings belongs to another machine).
 
 ```bash
-pip install -r requirements.txt
-python -m gwarhol examples/jhon_rod/config_deform.yaml   # structures mode (in use), writes to the config's output_dir
+pip install -e .                                          # installs the GWarhol command (`python -m gwarhol` is the same)
+GWarhol structure examples/jhon_rod/config_deform.yaml    # structures mode (in use; also per_channel, joint), writes to output_dir
+GWarhol modelled examples/jhon_rod/config_modelled.yaml   # modelled mode; --skip <output> to leave an output out
 python -m gwarhol.checks                                  # all self-checks (no pytest, no linter)
 python -m gwarhol.checks joint exif                       # only check_joint and check_exif
 ```
@@ -32,7 +33,11 @@ python -m gwarhol.checks joint exif                       # only check_joint and
 
 ## Architecture
 
-`gwarhol/__main__.py` is a flat script that wires the pipeline:
+The command is a Typer app in `gwarhol/_cli` (`core.py`: the app and shared options; one file per subcommand, heavy imports inside the
+function so that `--help` stays instant). `structure` calls `rearrange.main`, `modelled` calls `modelled.main`. Optional outputs are
+listed in `OUTPUTS` (`gwarhol/config.py`); a new figure needs its name there and its test in `report.write` or `modelled_figures.write`.
+
+`gwarhol/rearrange.py` wires the structures pipeline:
 
 `config.load_config` → `image.load_target` (target) and, per detector, `data.strain` (local frames, else GWOSC, cached in
 `data/gwosc_cache`) → `qtransform.colour_map` → `qtransform.equalise` (source colours; structures are detected before it, on the
