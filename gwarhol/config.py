@@ -18,10 +18,11 @@ STRUCTURES = {"chirp_z": 6.0, "ridge_low": 3.0, "ridge_high": 6.0, "min_pixels":
 # edge), separation (px between two lines), subject_only (lines outside the salient subject dropped: the background); lam_step,
 # shifts_px, stretches: the bank around the pieces; chisq_bins: 0 or 1 = no chi-squared; tile_stretch: with q: auto, most the tiles are
 # drawn out along a piece; followup: triggers per piece compared with the template in the spectrogram (1 = the best reweighted SNR
-# alone); blend_px: width of the mosaic's seams; gamma: tone curve of the spectrograms (> 1: darker noise).
+# alone); blend_px: width of the mosaic's seams; gamma: tone curve of the spectrograms (> 1: darker noise); growth_steps: images of growth.gif, each from
+# twice the data of the one before (1: none).
 MODELLED = {"dt": 0.03125, "piece_px": 8, "max_duration": 1.0, "contours": "auto", "max_curves": 60, "min_curve": 5, "edge_level": 0.5, "separation": 2.0,
             "subject_only": True, "lam_step": 0.5, "shifts_px": [0], "stretches": [1.0], "snr_threshold": 4.5, "chisq_bins": 4,
-            "tile_stretch": 3.0, "followup": 50, "blend_px": 2.5, "gamma": 1.5}
+            "tile_stretch": 3.0, "followup": 50, "blend_px": 2.5, "gamma": 1.5, "growth_steps": 6}
 
 
 def load_config(path):

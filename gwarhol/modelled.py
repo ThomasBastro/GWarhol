@@ -107,8 +107,8 @@ def triggers(path):
         chi = np.where(dof > 0, g["chisq"][:] / np.maximum(dof, 1), 1.0)
         v = g["psd_var_val"][:]
         v = np.where(v < 0.65, 1.0, v)                                # as pycbc.events.ranking.newsnr_sgveto_psdvar
-        snr, chi = snr / np.sqrt(v), chi / v
-        return {"template": g["template_hash"][:].astype(int), "time": g["end_time"][:], "snr": snr, "chisq": chi,
+        raw, snr, chi = snr, snr / np.sqrt(v), chi / v
+        return {"raw": raw, "template": g["template_hash"][:].astype(int), "time": g["end_time"][:], "snr": snr, "chisq": chi,
                 "rank": newsnr(snr, chi) if len(snr) else snr}
 
 
@@ -143,9 +143,10 @@ def tiles(tr, m, n, frange, q):
     return np.full(n, float(q)) if q > 0 else approximant.tile_q(f, tr, m["dt"], m["rows"], m["tile_stretch"])
 
 
-def amplitude(w, t0, m, n, frange, q, margin=MARGIN, norm=True):
+def amplitude(w, t0, m, n, frange, q, margin=MARGIN, norm=True, rows=slice(None)):
     """Amplitude of the whitened series w = (samples, start, rate) over [t0, t0 + n dt) in the approximant's own wave packets, q (n,)
-    (norm: divided by the noise median of each frequency, over the window and margin s on each side): (n, n), row 0 = lowest frequency."""
+    (norm: divided by the noise median of each frequency, over the window and margin s on each side): (n, n), row 0 = lowest frequency;
+    only the given rows of it, if asked (faster)."""
     x, start, fs = w
     f = frange[0] * (frange[1] / frange[0]) ** ((np.arange(n) + 0.5) / n)
     q = np.broadcast_to(q, (n,))
@@ -155,6 +156,7 @@ def amplitude(w, t0, m, n, frange, q, margin=MARGIN, norm=True):
     pad = (k - n * over) // 2
     i0 = int(round((t0 - pad / rate - start) * fs))
     y = np.fft.rfft(x[i0:i0 + int(round(k / rate * fs))])
+    f, q = f[rows], q[rows]
     df, h = rate / k, k // 2
     idx = np.round(f / df).astype(int)[:, None] + np.arange(-h, h)
     g = np.exp(-((idx * df - f[:, None]) * q[:, None] / (2 * f[:, None])) ** 2)          # transform of exp(-t^2 / 4 sigma_t^2)
@@ -162,7 +164,7 @@ def amplitude(w, t0, m, n, frange, q, margin=MARGIN, norm=True):
     a *= np.sqrt(q / f)[:, None]                                      # white noise: the same level at every frequency
     if norm:
         a /= np.median(a, axis=1, keepdims=True)
-    return np.sqrt((a[:, pad:pad + n * over].reshape(n, n, over) ** 2).mean(2))
+    return np.sqrt((a[:, pad:pad + n * over].reshape(len(f), n, over) ** 2).mean(2))
 
 
 def picture(c, pieces, m, n, frange, q):
@@ -247,39 +249,77 @@ def run(cfg, tgt, gps0, gps1):
         trigs.append((i, {k: v[ok] for k, v in t.items()}))
         print(f"{tag}: {ok.sum()} triggers", flush=True)
 
-    def look(c):
-        pic, tr, d = pics[(c["curve"], c["lam"], c["dlnf"], c["stretch"])]
-        a = amplitude(stretches[c["stretch_index"]][3], c["gps"] - (c["column"] + 0.5) * m["dt"], m, n, fr, tiles(tr, m, n, fr, q), 2.0)
-        return likeness(a, pic, d)
+    key = lambda c: (c["curve"], c["lam"], c["dlnf"], c["stretch"])
+    start = lambda c: c["gps"] - (c["column"] + 0.5) * m["dt"]        # GPS time of the image's left side
+    pics, seen, shown = {}, {}, {}                                    # by template; by template and trigger
 
-    rng, kept, maps, dists, rand, rlike, ideal = np.random.default_rng(0), [], [], [], [], [], []
-    with ThreadPoolExecutor(6) as pool:
-        for cand in candidates(trigs, bank, pieces, max(m["followup"], 1)):
+    def template(c):
+        if key(c) not in pics:
+            pics[key(c)] = (*picture(c, pieces, m, n, fr, q), distance(pixels(c, pieces, m, n, fr), n))
+        return pics[key(c)]
+
+    def look(c):
+        pic, tr, d = template(c)
+        near = np.flatnonzero((d < FAR).any(1))
+        r = slice(near[0], near[-1] + 1)
+        a = amplitude(stretches[c["stretch_index"]][3], start(c), m, n, fr, tiles(tr, m, n, fr, q), 2.0, rows=r)
+        return likeness(a, pic[r], d[r])
+
+    def select(sets):
+        """The best trigger of every piece: of the followup best-ranked ones, the most alike."""
+        out = []
+        for cand in candidates(sets, bank, pieces, max(m["followup"], 1)):
             if not cand:
                 continue
-            pics = {}
-            for c in cand:
-                key = (c["curve"], c["lam"], c["dlnf"], c["stretch"])
-                if key not in pics:
-                    pics[key] = (*picture(c, pieces, m, n, fr, q), distance(pixels(c, pieces, m, n, fr), n))
-            seen = list(pool.map(look, cand)) if len(cand) > 1 else [0.0]
-            c = cand[int(np.argmax(seen))]
-            pic, tr, d = pics[(c["curve"], c["lam"], c["dlnf"], c["stretch"])]
-            det, s0, s1, w = stretches[c["stretch_index"]]
-            show = lambda t: amplitude(w, t, m, n, fr, tiles(tr, m, n, fr, q))
-            a = show(c["gps"] - (c["column"] + 0.5) * m["dt"])
-            r = show(rng.uniform(max(gps0, s0 + MARGIN), min(gps1, s1 - MARGIN) - n * m["dt"]))       # same detector, random time
-            c.update(detector=det, likeness=likeness(a, pic, d))
-            kept.append(c); dists.append(d); ideal.append(pic); rlike.append(likeness(r, pic, d))
-            maps.append(tuned(a, d, m["gamma"])); rand.append(tuned(r, d, m["gamma"]))
+            new = [c for c in cand if (key(c), c["stretch_index"], c["gps"]) not in seen] if len(cand) > 1 else []
+            for c in new:
+                template(c)                                            # not in the threads: each picture made once
+            for c, x in zip(new, pool.map(look, new)):
+                seen[key(c), c["stretch_index"], c["gps"]] = x
+            c = max(cand, key=lambda c: seen.get((key(c), c["stretch_index"], c["gps"]), 0.0))
+            out.append({**c, "detector": stretches[c["stretch_index"]][0]})
+        return out
+
+    def spectrogram(c, t=None):
+        pic, tr, d = template(c)
+        return amplitude(stretches[c["stretch_index"]][3], start(c) if t is None else t, m, n, fr, tiles(tr, m, n, fr, q))
+
+    def tuned_map(c):
+        k = (key(c), c["stretch_index"], c["gps"])
+        if k not in shown:
+            shown[k] = tuned(spectrogram(c), template(c)[2], m["gamma"])
+        return shown[k]
+
+    def build(chosen, maps):
+        return mosaic(maps, [template(c)[2] for c in chosen], [dets.index(c["detector"]) for c in chosen], m["blend_px"], n)
+
+    rng, rand, rlike, growth = np.random.default_rng(0), [], [], []
+    with ThreadPoolExecutor(6) as pool:
+        kept = select(trigs)
+        for k in range(m["growth_steps"] - 1, 0, -1):                  # the same search on the middle 1/2^k of the span
+            half_span = (gps1 - gps0) / 2 ** (k + 1)
+            inside = [np.abs(t["time"] - (gps0 + gps1) / 2) < half_span for _, t in trigs]
+            part = select([(i, {x: v[ok] for x, v in t.items()}) for (i, t), ok in zip(trigs, inside)])
+            if part:
+                growth.append({"seconds": 2 * half_span, "pieces": len(part), "image": build(part, [tuned_map(c) for c in part])})
     if not kept:
         raise ValueError("no trigger: lower snr_threshold")
-    ch = [dets.index(c["detector"]) for c in kept]
-    res = {"image": mosaic(maps, dists, ch, m["blend_px"], n), "control": mosaic(rand, dists, ch, m["blend_px"], n), "triggers": kept,
-           "ideal": np.max(ideal, 0), "maps": maps, "dists": dists, "pictures": ideal, "tracks": [pixels(c, pieces, m, n, fr) for c in kept],
-           "pieces": pieces, "sources": sources, "templates": len(bank), "likeness": [float(np.median([c["likeness"] for c in kept])), float(np.median(rlike))]}
+    maps, dists, ideal = [tuned_map(c) for c in kept], [template(c)[2] for c in kept], [template(c)[0] for c in kept]
+    for c, d, pic in zip(kept, dists, ideal):
+        c["likeness"] = likeness(spectrogram(c), pic, d)
+        _, s0, s1, _ = stretches[c["stretch_index"]]                  # same detector, random time
+        r = spectrogram(c, rng.uniform(max(gps0, s0 + MARGIN), min(gps1, s1 - MARGIN) - n * m["dt"]))
+        rand.append(tuned(r, d, m["gamma"])); rlike.append(likeness(r, pic, d))
+    res = {"image": build(kept, maps), "control": build(kept, rand), "triggers": kept, "ideal": np.max(ideal, 0), "maps": maps, "dists": dists,
+           "pictures": ideal, "tracks": [pixels(c, pieces, m, n, fr) for c in kept], "pieces": pieces, "bank": bank, "sources": sources,
+           "templates": len(bank), "span": (gps0, gps1), "stretches": stretches, "all": [(stretches[i][0], t) for i, t in trigs],
+           "likeness": [float(np.median([c["likeness"] for c in kept])), float(np.median(rlike))]}
     lines = np.exp(-np.min(dists, 0) ** 2 / 2).ravel()                # the contours, 1 px wide whatever the tiles
-    res["score"] = [float(np.corrcoef(res[k].sum(0).ravel(), lines)[0, 1]) for k in ("image", "control")]
+    score = lambda x: float(np.corrcoef(x.sum(0).ravel(), lines)[0, 1])
+    res["score"] = [score(res["image"]), score(res["control"])]
+    res["growth"] = growth + [{"seconds": gps1 - gps0, "pieces": len(kept), "image": res["image"]}]
+    for g in res["growth"]:
+        g["score"] = score(g["image"])
     return res
 
 
@@ -307,10 +347,9 @@ def write(cfg, tgt, res):
         ax[1].plot(p[:, 1], p[:, 0], color=CHANNEL_COLOURS[dets.index(c["detector"])], lw=1)
     fig.savefig(f"{out}/summary.png", dpi=200)
     plt.close(fig)
-    json.dump({"config": cfg, **{k: res[k] for k in ("sources", "templates", "score", "likeness", "triggers")}}, open(f"{out}/run.json", "w"), indent=1)
-    modelled_figures.templates(cfg, res, f"{out}/templates.png")
-    modelled_figures.bank(cfg, res, f"{out}/bank.png")
-    modelled_figures.reconstruction(cfg, res, f"{out}/reconstruction.gif")
+    json.dump({"config": cfg, **{k: res[k] for k in ("sources", "templates", "score", "likeness", "triggers")},
+               "growth": [{k: v for k, v in g.items() if k != "image"} for g in res["growth"]]}, open(f"{out}/run.json", "w"), indent=1)
+    modelled_figures.write(cfg, res, out)
     snr = [c["snr"] for c in res["triggers"]]
     print(f"{len(snr)} triggers, SNR median {np.median(snr):.1f}, max {max(snr):.1f}; " +
           ", ".join(f"{d} {sum(c['detector'] == d for c in res['triggers'])}" for d in dets) +

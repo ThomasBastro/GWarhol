@@ -61,6 +61,13 @@ For comparison, the plain obamify-style rearrangement (`mode: per_channel`, ever
 `mode: modelled` turns the problem round: the pixels are not moved to the image, the image is **searched for in the data**, as a CBC
 signal is. The result does not match the image exactly; it is the detectors' best match to it, on real noise.
 
+<p align="center"><img src="examples/jhon_rod/output_modelled/reconstruction.gif" width="62%" alt="jhon_rod, trigger by trigger">
+  <img src="examples/jhon_rod/output_modelled/growth.gif" width="32%" alt="jhon_rod, with more and more data"></p>
+<p align="center"><em>One hour of data around GW170817. Left: the best trigger of each template and the image they build. Right: the same
+search on more and more data.</em></p>
+
+![jhon_rod modelled summary](examples/jhon_rod/output_modelled/summary.png)
+
 1. **Contours.** The background is dropped (U²-Net) and the image reduced to its lines, strongest first, traced on the full
    resolution edge map (DexiNed) so that eyes, nose and mouth survive; for a drawing, the middle of its strokes. The lines are cut
    into short overlapping pieces.
@@ -113,14 +120,32 @@ rearrange:
     followup: 50               # triggers per piece compared with the template (1: best reweighted SNR alone)
     blend_px: 2.5              # width of the mosaic's seams
     gamma: 1.5                 # > 1 darkens the noise
+    growth_steps: 6            # images of growth.gif, each from twice the data of the one before (1: none)
 ```
 
 `input.crop: [left, top, right, bottom]` (fractions, optional) uses a part of the image: let a face fill it.
 
-Outputs: `output.png` (detectors in colour), `output_all.png` (detectors summed), `control.png`, `channels.png`, `summary.png`,
-`reconstruction.gif`, `templates.png` (six templates: contour, waveform, spectrogram, data), `bank.png` (all the templates; SNR and
-likeness of the triggers),
-`run.json` (every trigger: detector, GPS time, SNR, chi-squared, template) and `search/` (bank, triggers and logs; not in the repo).
+| Output | What it shows |
+|---|---|
+| `output.png`, `output_all.png`, `channels.png` | the image: detectors in colour, summed, one by one |
+| `control.png`, `summary.png` | the same recipe at random times; everything side by side |
+| `reconstruction.gif` | the image built trigger by trigger |
+| `growth.gif` | the search repeated on the middle 2 min, 4 min, ... of the data (`growth_steps`) |
+| `quality.png` | every piece coloured by the likeness of the data to its template |
+| `templates.png`, `bank.png` | six templates from the contour to the data; all of them |
+| `match.png` | match between templates: gaps and redundancy of the bank |
+| `timeline.png` | when the triggers are, and which moments draw several pieces |
+| `fits.png` | whitened data, fitted template, residual |
+| `chisq.png` | SNR against chi-squared, all triggers and those kept |
+| `qq.png` | SNR of the triggers against what Gaussian noise gives |
+| `templates.wav`, `data.wav` | the pieces heard along the contours: templates, then the data at their triggers (headphones) |
+| `run.json`, `search/` | every trigger (detector, GPS time, SNR, chi-squared, template); bank, triggers and logs (not in the repo) |
+
+<p align="center"><img src="examples/jhon_rod/output_modelled/quality.png" width="48%" alt="quality"> <img src="examples/jhon_rod/output_modelled/timeline.png" width="48%" alt="timeline"></p>
+<p align="center"><img src="examples/jhon_rod/output_modelled/chisq.png" width="48%" alt="SNR and chi-squared"> <img src="examples/jhon_rod/output_modelled/qq.png" width="48%" alt="QQ plot"></p>
+
+The follow-up can keep a loud glitch with a poor chi-squared if its spectrogram looks like the template: `chisq.png` shows which.
+
 One hour of three detectors takes about 1 min for jhon_rod (141 templates), 2 to 3 min for a photo, once the strain is cached.
 
 ## Run

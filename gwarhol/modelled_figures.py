@@ -1,5 +1,7 @@
-"""Figures of the modelled mode: templates.png (a few templates followed from the image to the data), bank.png (all of them) and
-reconstruction.gif (the mosaic built trigger by trigger)."""
+"""Figures of the modelled mode. The picture: reconstruction.gif (the mosaic built trigger by trigger), growth.gif (the same search on
+more and more data), quality.png (how well each piece is found). The templates: templates.png, bank.png, match.png (how alike they are),
+templates.wav and data.wav (heard piece by piece). The search: timeline.png (when the triggers are), fits.png (data, template, residual),
+chisq.png (SNR against chi-squared), qq.png (SNR against Gaussian noise)."""
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from gwarhol import approximant
@@ -17,7 +19,7 @@ def _axes(ax, m, n, frange):
     ax.set_yticks([np.log(f / frange[0]) * m["rows"] - 0.5 for f in ticks], [str(f) for f in ticks])
     span = n * m["dt"]
     t = np.linspace(0, span, 5)
-    ax.set_xticks(t / m["dt"] - 0.5, [f"{x:g}" for x in t])
+    ax.set_xticks(t / m["dt"] - 0.5, [f"{x:.3g}" for x in t])
     ax.set_xlim(-0.5, n - 0.5); ax.set_ylim(-0.5, n - 0.5)
 
 
@@ -135,3 +137,247 @@ def reconstruction(cfg, res, path):
     frames = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
     ms = max(int(1000 * GIF_S / len(frames)), 40)
     frames[0].save(path, save_all=True, append_images=frames[1:], duration=[ms] * (len(frames) - 1) + [int(1000 * HOLD_S)], loop=0)
+
+
+def timeline(cfg, res, path):
+    """When the triggers of the image are, by detector; an area grows with the SNR. Moments used by at least 3 pieces are numbered, where there is room."""
+    dets, (g0, g1) = cfg["data"]["detectors"], res["span"]
+    ref = cfg["data"].get("event_gps", g0)
+    plt.rcParams.update(PRD)
+    fig, ax = plt.subplots(figsize=(7.0, 0.7 + 0.6 * len(dets)), layout="constrained")
+    for y, (det, col) in enumerate(zip(dets, CHANNEL_COLOURS)):
+        t = sorted((c for c in res["triggers"] if c["detector"] == det), key=lambda c: c["gps"])
+        ax.axhline(-y, color="0.8", lw=0.6, zorder=0)
+        ax.scatter([c["gps"] - ref for c in t], [-y] * len(t), [6 * (c["snr"] / 5) ** 1.2 for c in t], color=col, edgecolor="black", lw=0.4, alpha=0.7)
+        x = np.array([c["gps"] for c in t])
+        groups, used = np.split(x, np.flatnonzero(np.diff(x) > 1) + 1) if len(x) else [], []
+        for g in sorted(groups, key=len, reverse=True):               # the largest first; no room for a number: none
+            if len(g) >= 3 and all(abs(g.mean() - u) > 0.03 * (g1 - g0) for u in used):
+                used.append(g.mean())
+                ax.annotate(str(len(g)), (g.mean() - ref, -y), (0, 9), textcoords="offset points", ha="center", fontsize=7)
+    if "event_gps" in cfg["data"]:
+        ax.axvline(0, color="black", lw=0.8, ls="--", zorder=0)
+        ax.set_xlabel("time from event_gps (s); numbers: pieces found within 1 s of each other")
+    else:
+        ax.set_xlabel(f"time from GPS {g0:g} (s); numbers: pieces found within 1 s of each other")
+    ax.set_xlim(g0 - ref, g1 - ref); ax.set_ylim(-len(dets) + 0.4, 0.7)
+    ax.set_yticks(-np.arange(len(dets)), dets)
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
+def _band(x, fs, lo, hi):
+    """Zero-phase band-pass with cosine edges of a fifth of an octave."""
+    f = np.fft.rfftfreq(len(x), 1 / fs)
+    u = lambda e: np.clip(np.log2(np.maximum(f, 1e-6) / e) / 0.2, -0.5, 0.5) + 0.5
+    return np.fft.irfft(np.fft.rfft(x) * np.sin(np.pi / 2 * u(lo)) ** 2 * np.cos(np.pi / 2 * u(hi)) ** 2, len(x))
+
+
+def fit(c, res, cfg, side=0.0):
+    """Whitened data around trigger c and the template fitted to them (amplitude and phase), in the band of the template widened by an
+    octave each way -> times from the trigger, data, fit, both in units of the data's standard deviation in the band."""
+    t, x, tr = _waveform(c, res, cfg)
+    data, start, fs = res["stretches"][c["stretch_index"]][3]
+    lo, hi = tr[:, 1].min() / 2, min(tr[:, 1].max() * 2, 0.4 * approximant.FS)
+    pad = 2.0                                                         # s: filter edges
+    i0 = int(round((c["gps"] + t[0] - side - pad - start) * fs))
+    n = int(round((t[-1] - t[0] + 2 * (side + pad)) * fs))
+    tt = (i0 + np.arange(n)) / fs + start - c["gps"]
+    d = _band(data[i0:i0 + n], fs, lo, hi)
+    h = np.interp(tt, t, x, left=0, right=0)
+    f = np.fft.fft(h)
+    f[1:(n + 1) // 2] *= 2; f[n // 2 + 1:] = 0
+    h = np.fft.ifft(f)                                                # analytic: both phases
+    a = np.stack([_band(h.real, fs, lo, hi), _band(h.imag, fs, lo, hi)], 1)
+    model = a @ np.linalg.lstsq(a, d, rcond=None)[0]
+    keep = (tt >= t[0] - side) & (tt <= t[-1] + side)
+    s = 1.4826 * np.median(np.abs(d - np.median(d)))
+    return tt[keep], d[keep] / s, model[keep] / s
+
+
+def fits(cfg, res, path):
+    """Whitened data and fitted template, and what is left, for one trigger per slice of SNR (the most alike of each)."""
+    order = np.argsort([c["snr"] for c in res["triggers"]])
+    pick = [max(g, key=lambda k: res["triggers"][k]["likeness"]) for g in np.array_split(order, min(4, len(order)))]
+    plt.rcParams.update(PRD)
+    fig, ax = plt.subplots(2, len(pick), figsize=(2.3 * len(pick), 3.4), sharex="col", sharey="col", layout="constrained", squeeze=False)
+    for a, k in zip(ax.T, pick):
+        c = res["triggers"][k]
+        t, d, h = fit(c, res, cfg, 0.03)
+        a[0].plot(t, d, color="0.6", lw=0.6, label="data"); a[0].plot(t, h, color="crimson", lw=0.7, label="template")
+        a[1].plot(t, d - h, color="0.3", lw=0.6)
+        a[0].set_title(f"{c['detector']}, SNR {c['snr']:.1f}, " + rf"$\chi^2_r$ {c['chisq']:.1f}", fontsize=8)
+        a[1].set_xlabel("time from trigger (s)", fontsize=8)
+        for b in a:
+            b.tick_params(labelsize=6)
+    ax[0, 0].set_ylabel("whitened strain ($\\sigma$)", fontsize=8); ax[1, 0].set_ylabel("residual ($\\sigma$)", fontsize=8)
+    ax[0, 0].legend(frameon=False, fontsize=6)
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
+def chisq(cfg, res, path):
+    """All the triggers (grey) and those of the image, SNR against reduced chi-squared, with lines of equal reweighted SNR."""
+    dets = cfg["data"]["detectors"]
+    plt.rcParams.update(PRD)
+    fig, ax = plt.subplots(1, len(dets), figsize=(2.4 * len(dets), 2.6), sharex=True, sharey=True, layout="constrained", squeeze=False)
+    every = [np.concatenate([t[k] for _, t in res["all"]]) for k in ("snr", "chisq")]
+    x = np.geomspace(max(every[0].min(), 1) * 0.9, max(every[0].max(), 10) * 1.2, 200)
+    y = np.geomspace(0.05, max(every[1].max(), 10) * 1.5, 200)
+    for a, det, col in zip(ax[0], dets, CHANNEL_COLOURS):
+        for d, t in res["all"]:
+            if d == det:
+                a.plot(t["snr"], np.maximum(t["chisq"], 0.05), ".", ms=1.5, color="0.7", rasterized=True)
+        c = [c for c in res["triggers"] if c["detector"] == det]
+        a.plot([k["snr"] for k in c], [max(k["chisq"], 0.05) for k in c], "o", ms=3.5, mfc=col, mec="black", mew=0.4)
+        r = np.maximum(y, 1)
+        cs = a.contour(x, y, x[None] * ((1 + r[:, None] ** 3) / 2) ** (-1 / 6), levels=[5, 6, 8, 12], colors="black", linewidths=0.5, linestyles="--")
+        a.clabel(cs, fontsize=6)
+        a.set_xscale("log"); a.set_yscale("log"); a.set_xlabel("SNR"); a.set_title(f"{det}, {len(c)} in the image", fontsize=8)
+    ax[0, 0].set_ylabel(r"reduced $\chi^2$")
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
+def gaussian_quantiles(n, threshold):
+    """Expected sorted SNRs of n triggers above the threshold in Gaussian noise: P(> rho) = exp(-(rho^2 - threshold^2) / 2) (one template,
+    two phases; the maxima kept by the clustering follow it closely this far in the tail)."""
+    return np.sqrt(threshold ** 2 - 2 * np.log((np.arange(n, 0, -1) - 0.5) / n))
+
+
+def qq(cfg, res, path):
+    """Quantiles of the triggers' SNR, before and after the correction for the varying noise level, against Gaussian noise's."""
+    dets, thr = cfg["data"]["detectors"], cfg["rearrange"]["modelled"]["snr_threshold"]
+    plt.rcParams.update(PRD)
+    fig, ax = plt.subplots(1, len(dets), figsize=(2.4 * len(dets), 2.6), sharex=True, sharey=True, layout="constrained", squeeze=False)
+    end = thr + 0.5
+    for a, det, col in zip(ax[0], dets, CHANNEL_COLOURS):
+        for name, style, lab in (("raw", dict(color="0.6"), "as found"), ("snr", dict(color=col, markeredgecolor="black", markeredgewidth=0.2), "noise level corrected")):
+            v = np.sort(np.concatenate([t[name] for d, t in res["all"] if d == det] or [np.zeros(0)]))
+            v = v[v >= thr]
+            if len(v):
+                e = gaussian_quantiles(len(v), thr)
+                end = max(end, e[-1])
+                a.plot(e, v, "o", ms=2.2, ls="", label=lab, rasterized=True, **style)
+        a.set_xlabel("SNR expected (Gaussian)"); a.set_title(det, fontsize=8)
+    for a in ax[0]:
+        a.plot([thr, end], [thr, end], color="black", lw=0.8, ls="--")
+        a.set_yscale("log")
+    ax[0, 0].set_ylabel("SNR found"); ax[0, 0].legend(frameon=False, fontsize=6, numpoints=1, loc="upper left")
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
+def matches(waves):
+    """Match of every pair of unit-norm whitened waveforms, maximised over time and phase: (k, k)."""
+    size = 2 ** int(np.ceil(np.log2(2 * max(map(len, waves)))))
+    f = np.fft.fft(np.array([np.pad(w, (0, size - len(w))) for w in waves], np.float32), axis=1).astype(np.complex64)
+    f = f[:, 1:size // 2]                                             # positive frequencies: the modulus maximises the phase
+    band = np.flatnonzero((np.abs(f) ** 2).max(0) > 1e-6 * (np.abs(f) ** 2).max())
+    f = f[:, band[0]:band[-1] + 1]
+    small = 2 ** int(np.ceil(np.log2(2 * f.shape[1])))                # band-limited: fewer time samples do
+    out = np.eye(len(waves))
+    for i in range(len(waves) - 1):
+        z = np.abs(np.fft.ifft(f[i + 1:] * f[i].conj(), small, axis=1)).max(1) * small * 2 / size
+        out[i, i + 1:] = out[i + 1:, i] = z
+    return np.minimum(out, 1)
+
+
+def match(cfg, res, path):
+    """Left: match of every pair of templates, in the order of the bank. Right: between neighbours along a contour (too low: gaps in
+    the bank; near 1: useless templates) and with the best other template."""
+    b = res["bank"]
+    w = [_waveform({"curve": int(c), "lam": l, "dlnf": s, "stretch": x}, res, cfg)[1] for c, l, s, x in b]
+    z = matches(w)
+    near = [z[i, i + 1] for i in range(len(b) - 1) if b[i, 0] == b[i + 1, 0]]
+    best = (z - np.eye(len(z))).max(1)
+    plt.rcParams.update(PRD)
+    fig, ax = plt.subplots(1, 2, figsize=(7.0, 3.2), layout="constrained")
+    h = ax[0].imshow(z, origin="lower", cmap="magma", vmin=0, vmax=1, interpolation="nearest")
+    fig.colorbar(h, ax=ax[0], label="match"); ax[0].set_xlabel("template"); ax[0].set_ylabel("template")
+    bins = np.linspace(0, 1, 41)
+    ax[1].hist(best, bins, color="0.8", label="best other template")
+    if near:
+        ax[1].hist(near, bins, histtype="step", color="crimson", label="next along the contour")
+    ax[1].set_xlabel("match"); ax[1].set_ylabel("templates"); ax[1].legend(frameon=False, fontsize=7, loc="upper left")
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
+def quality(cfg, res, path):
+    """The pieces at their place, coloured by the likeness of the data to the template, over the image of the data."""
+    from matplotlib.collections import LineCollection
+    m, n, fr = cfg["rearrange"]["modelled"], cfg["transform"]["pixels"], cfg["transform"]["frange"]
+    x = res["image"].sum(0)
+    plt.rcParams.update(PRD)
+    fig, ax = plt.subplots(1, 2, figsize=(7.0, 3.2), layout="constrained")
+    for a, im in zip(ax, (np.zeros_like(x), x)):
+        a.imshow(im, origin="lower", cmap="gray", vmin=0, vmax=np.quantile(x, 0.995), interpolation="nearest")
+        _axes(a, m, n, fr); a.set_xlabel("time (s)")
+    mid = lambda p: p[len(p) // 4:len(p) - len(p) // 4, ::-1]          # the middle half: neighbours overlap by half
+    h = LineCollection([mid(p) for p in res["tracks"]], cmap="RdYlGn", lw=2)
+    h.set_array(np.array([c["likeness"] for c in res["triggers"]])); h.set_clim(0.3, 1)
+    ax[0].add_collection(h)
+    fig.colorbar(h, ax=ax[0], label="likeness")
+    ax[0].set_ylabel("frequency (Hz)")
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
+def growth(cfg, res, path):
+    """The image from more and more data (the middle of the span, twice longer each time), with its score."""
+    big, small = _font(17), _font(14)
+    top = np.quantile(res["image"].max(0), 0.995)                     # one scale for all
+    total = len(cfg["data"]["detectors"])
+    frames, w, h = [], PANEL + 32, PANEL + 110
+    s0 = [g["score"] for g in res["growth"]]
+    for i, g in enumerate(res["growth"]):
+        f = Image.new("RGB", (w, h), "black")
+        f.paste(_tile(g["image"] / top), (16, 44))
+        d = ImageDraw.Draw(f)
+        t = f"{g['seconds'] / 60:.3g} min" if g["seconds"] < 7200 else f"{g['seconds'] / 3600:.3g} h"
+        d.text((16, 12), f"{t} of data, {total} detector{'s' if total > 1 else ''}", font=big, fill="white")
+        d.text((16, h - 58), f"score {g['score']:.2f}", font=small, fill="white")
+        for j in range(len(s0)):                                      # score so far, one bar per image
+            x, y = 130 + 30 * j, h - 14
+            d.rectangle((x, y - 44 * max(s0[j], 0.02), x + 20, y), fill="white" if j <= i else "black", outline="gray")
+        frames.append(f)
+    ref = Image.new("RGB", (w, h * len(frames)))
+    for j, f in enumerate(frames):
+        ref.paste(f, (0, j * h))
+    pal = ref.quantize(256)
+    frames = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=[1000] * (len(frames) - 1) + [int(1000 * HOLD_S)], loop=0)
+
+
+def sound(cfg, res, path_templates, path_data):
+    """The pieces one after the other, along the contours: the templates, then the same with the data at their triggers (same times, whitened
+    and in the image's band). 44.1 kHz mono; the frequencies are the true ones: headphones needed for the lowest."""
+    from scipy.io import wavfile
+    from scipy.signal import resample_poly
+    fr, rate = cfg["transform"]["frange"], 44100
+    parts, at, end = [], 0.0, 0.0
+    for c in sorted(res["triggers"], key=lambda c: c["node"]):
+        t, x, _ = _waveform(c, res, cfg)
+        data, start, fs = res["stretches"][c["stretch_index"]][3]
+        i0, pad = int(round((c["gps"] + t[0] - start) * fs)), int(fs)
+        k = int(round(len(t) / approximant.FS * fs))
+        y = _band(data[i0 - pad:i0 + k + pad], fs, fr[0], fr[1])[pad:pad + k] * np.hanning(k)
+        parts.append((at, resample_poly(x, rate, approximant.FS), resample_poly(y, rate, int(fs))))
+        end = max(end, at + len(t) / approximant.FS)
+        at += 0.5 * len(t) / approximant.FS
+    for path, which in ((path_templates, 1), (path_data, 2)):
+        out = np.zeros(int((end + 0.1) * rate))
+        for p in parts:
+            y, i = p[which], int(p[0] * rate)
+            out[i:i + len(y)] += y / max(np.abs(y).max(), 1e-30)       # every piece as loud
+        wavfile.write(path, rate, (out / np.abs(out).max() * 0.8 * 32767).astype(np.int16))
+
+
+def write(cfg, res, out):
+    for f in (templates, bank, timeline, fits, chisq, qq, match, quality):
+        f(cfg, res, f"{out}/{f.__name__}.png")
+    reconstruction(cfg, res, f"{out}/reconstruction.gif")
+    if len(res["growth"]) > 1:
+        growth(cfg, res, f"{out}/growth.gif")
+    sound(cfg, res, f"{out}/templates.wav", f"{out}/data.wav")

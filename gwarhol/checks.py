@@ -651,6 +651,52 @@ def check_modelled_search():
     assert abs(top["snr"] - 20) < 3 and abs(top["node"] - node) <= 1 and abs(top["gps"] - 1000 - tc) < 0.1 and top["chisq"] < 3, top
 
 
+def check_modelled_matches():
+    """Match: 1 with itself delayed and phase-shifted, 0 between far frequencies, in between for a small frequency offset."""
+    from gwarhol.modelled_figures import matches
+    t = np.arange(1024) / 2048
+    w = lambda f, ph, t0: (lambda x: x / np.sqrt((x ** 2).sum()))(np.exp(-((t - t0) / 0.05) ** 2) * np.cos(2 * np.pi * f * t + ph))
+    z = matches([w(100, 0, 0.25), w(100, 1.3, 0.3), w(250, 0, 0.25), w(103, 0, 0.25)])
+    assert z[0, 1] > 0.99 and z[0, 2] < 0.01 and 0.5 < z[0, 3] < 0.97 and np.allclose(z, z.T), z
+    assert abs(z[0, 3] - np.exp(-(np.pi * 3 * 0.05) ** 2 / 2)) < 0.02, z[0, 3]       # two Gaussian packets
+
+
+def check_gaussian_quantiles():
+    """The SNR of Gaussian noise (two phases) above the threshold lies on the expected quantiles."""
+    from gwarhol.modelled_figures import gaussian_quantiles
+    r = np.hypot(*np.random.default_rng(0).normal(size=(2, 10 ** 7)))
+    r = np.sort(r[r > 3.5])
+    e = gaussian_quantiles(len(r), 3.5)
+    assert np.abs(r - e)[:-20].max() < 0.05, np.abs(r - e)[:-20].max()
+
+
+def check_modelled_fit():
+    """The fit drawn in fits.png: a template of SNR 30 added to white noise, upside down, is found again: the fit is the injected waveform,
+    sign included, and the residual is at the noise level."""
+    from gwarhol.approximant import tile_q, track, whitened
+    from gwarhol.modelled_figures import fit
+    m, fs, pieces = _m_cfg(), 4096, _pieces()
+    tr = track(pieces[0][0], 3)
+    x, t0 = whitened(tr, tile_q(tr[:, 1], tr, m["dt"], m["rows"], m["tile_stretch"]), fs)
+    y = np.random.default_rng(0).normal(size=20 * fs)
+    k = int(round((10 + t0) * fs)); y[k:k + len(x)] -= 30 * x
+    res = {"pieces": pieces, "stretches": [("H1", 0.0, 20.0, (y, 0.0, float(fs)))]}
+    cfg = {"rearrange": {"modelled": m}, "transform": {"q": 0.0}}
+    tt, d, h = fit({"curve": 0, "lam": 3.0, "dlnf": 0.0, "stretch": 1.0, "stretch_index": 0, "gps": 10.0}, res, cfg)
+    truth = -30 * np.interp(tt, t0 + np.arange(len(x)) / fs, x)
+    assert np.corrcoef(h, truth)[0, 1] > 0.98, np.corrcoef(h, truth)[0, 1]
+    assert 0.7 < (d - h).std() < 1.3, (d - h).std()
+
+
+def check_modelled_rows():
+    """Some rows of a spectrogram computed alone are those of the whole."""
+    from gwarhol.modelled import amplitude
+    m, w = _m_cfg(), (np.random.default_rng(0).normal(size=30 * 4096), 0.0, 4096.0)
+    q = np.linspace(20, 90, 128)
+    full = amplitude(w, 12.0, m, 128, [35, 512], q)
+    assert np.allclose(full[30:50], amplitude(w, 12.0, m, 128, [35, 512], q, rows=slice(30, 50)))
+
+
 def check_modelled_config():
     """Defaults filled in, any window length accepted, a misspelt option refused."""
     from gwarhol.config import load_config
