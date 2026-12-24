@@ -10,7 +10,7 @@ import sys
 import h5py
 import numpy as np
 from gwarhol import approximant
-from gwarhol.contours import chain, feature_curves
+from gwarhol.contours import chain, feature_curves, silhouette_curves
 
 POINTS = 33             # points of a node along its track
 PAD = 64                # s: strain read on each side of the span (less where the detector has no data)
@@ -21,7 +21,8 @@ SEG, SEG_PAD, HIGHPASS = 128, 16, 15    # s, s, Hz: pycbc_inspiral segments and 
 
 
 def contours(cfg, tgt, maps=None):
-    """Curves of the image as (points (row, col), closed): DexiNed + U^2-Net (background dropped), or the skeleton of the strokes.
+    """Curves of the image as (points (row, col), closed): DexiNed + U^2-Net (background dropped), the borders between dark
+    and light (silhouette), or the skeleton of the strokes.
     maps: a dict that receives the networks' maps, if they are used."""
     from skimage.morphology import skeletonize
     m, inp = cfg["rearrange"]["modelled"], cfg["input"]
@@ -29,6 +30,8 @@ def contours(cfg, tgt, maps=None):
     n = tgt.shape[1]
     if how == "ml":
         return feature_curves(inp["image"], inp["kind"], n, inp.get("fill", "white"), m, inp.get("crop"), maps)
+    if how == "silhouette":
+        return silhouette_curves(inp["image"], inp["kind"], n, inp.get("fill", "white"), m, inp.get("crop"))
     return chain(skeletonize(tgt.mean(0) > 0.4), m["max_curves"], m["min_curve"])
 
 

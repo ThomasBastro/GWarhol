@@ -14,12 +14,13 @@ from scipy.sparse.csgraph import shortest_path
 from scipy.spatial import cKDTree
 from skimage.measure import find_contours
 from skimage.morphology import skeletonize
-from gwarhol.image import load_target
+from gwarhol.image import _square, load_target, open_image
 
 ML_PX = 512             # px: side of the image given to the networks (128 x 128 is too coarse for them)
 EDGE_LEVEL = 0.3        # DexiNed edge probability above which a pixel is an edge
 MIN_CURVE = 15          # px: shortest curve kept
 MAX_CURVES = 8          # curves taken from the edge map
+MIN_CONTRAST = 0.1      # silhouettes: an image whose grey levels span less than this is uniform (compression noise), without lines
 GAP = 2                 # px: band removed around a chained curve (and around the outline) before the next one
 BGR_MEAN = (103.939, 116.779, 123.68)     # DexiNed input: BGR in [0, 255] minus this mean (its training preprocessing)
 RGB_MEAN, RGB_STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)   # ImageNet normalisation of U^2-Net
@@ -184,10 +185,35 @@ def feature_curves(path, kind, n, fill, m, crop=None, maps=None):
         edge = edge * ndimage.binary_dilation(sal > 0.5, iterations=int(2 * f))
     lines = trace(edge, m["edge_level"])
     power = [edge[tuple(c.astype(int).T)].sum() for c, _ in lines]
+    return _separate([(np.c_[n - (c[:, 0] + 0.5) / f - 0.5, (c[:, 1] + 0.5) / f - 0.5], closed) for c, closed in lines], power, m)
+
+
+def silhouette_curves(path, kind, n, fill, m, crop=None):
+    """Black and white images: the borders between dark and light (iso-lines of the grey level at mid-range), in the target's frame, the
+    longest first. Traced on the image before its padding: neither the bands of a padded drawing nor the image's own sides are lines, and
+    a silhouette cut by a side gives an open curve. A uniform image has none."""
+    im = open_image(path, fill, crop)
+    if kind == "photo":
+        im = _square(im)
+    grey, (w, h) = np.asarray(im, float).mean(2) / 255, im.size
+    side = max(w, h)
+    grey = ndimage.gaussian_filter(grey, 0.5 * side / n)               # details below the output's pixel
+    if np.ptp(grey) < MIN_CONTRAST:
+        return []
+    lines = []
+    for c in find_contours(grey, 0.5 * (grey.min() + grey.max())):
+        closed = bool((c[0] == c[-1]).all())
+        c = (c + [(side - h) // 2, (side - w) // 2] + 0.5) * n / side - 0.5
+        c[:, 0] = n - 1 - c[:, 0]
+        lines.append((c[:-1] if closed else c, closed))
+    return _separate(lines, [np.hypot(*np.diff(c, axis=0).T).sum() for c, _ in lines], m)
+
+
+def _separate(lines, power, m):
+    """Lines by decreasing power, without their parts closer than m["separation"] px to those already taken."""
     kept, taken = [], np.zeros((0, 2))
     for j in np.argsort(power)[::-1]:
         c, closed = lines[j]
-        c = np.c_[n - (c[:, 0] + 0.5) / f - 0.5, (c[:, 1] + 0.5) / f - 0.5]
         free = np.ones(len(c), bool) if len(taken) == 0 else cKDTree(taken).query(c)[0] > m["separation"]
         for p in np.split(np.arange(len(c)), np.flatnonzero(np.diff(free.astype(int))) + 1):
             if free[p[0]] and np.hypot(*np.diff(c[p], axis=0).T).sum() >= m["min_curve"] and len(kept) < m["max_curves"]:

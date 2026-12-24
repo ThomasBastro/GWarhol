@@ -14,8 +14,9 @@ STRUCTURES = {"chirp_z": 6.0, "ridge_low": 3.0, "ridge_high": 6.0, "min_pixels":
 
 # Modelled mode defaults (gwarhol/modelled.py). dt (s): duration of an image pixel, short so that a template is short and its SNR is
 # gathered in a loud moment; piece_px: length of a contour piece; max_duration (s): longest template allowed; contours: auto (ml for
-# photos, strokes for drawings) | ml | strokes; max_curves, min_curve (px): lines kept; ml only: edge_level (DexiNed probability of an
-# edge), separation (px between two lines), subject_only (lines outside the salient subject dropped: the background); lam_step,
+# photos, strokes for drawings) | ml | strokes | silhouette (borders between dark and light, for black and white images);
+# max_curves, min_curve (px): lines kept; separation (px between two lines; ml and silhouette); ml only: edge_level (DexiNed
+# probability of an edge), subject_only (lines outside the salient subject dropped: the background); lam_step,
 # shifts_px, stretches: the bank around the pieces; chisq_bins: 0 or 1 = no chi-squared; tile_stretch: with q: auto, most the tiles are
 # drawn out along a piece; followup: triggers per piece compared with the template in the spectrogram (1 = the best reweighted SNR
 # alone); blend_px: width of the mosaic's seams; gamma: tone curve of the spectrograms (> 1: darker noise); growth_steps: images of growth.gif, each from
@@ -62,6 +63,8 @@ def load_config(path, command=None):
         r["modelled"] = {**MODELLED, **r.get("modelled", {})}
         if set(r["modelled"]) != set(MODELLED):
             raise ValueError(f"unknown modelled options: {sorted(set(r['modelled']) - set(MODELLED))}")
+        if r["modelled"]["contours"] not in ("auto", "ml", "strokes", "silhouette"):
+            raise ValueError(f"unknown contours {r['modelled']['contours']}: auto, ml, strokes or silhouette")
         if "mdc" in d:
             raise ValueError("modelled mode reads detector strain only (no data.mdc)")
         if d["source"] == "event":
