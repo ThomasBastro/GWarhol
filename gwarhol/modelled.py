@@ -20,14 +20,15 @@ FAR = 8                 # px: the surroundings of a track, where the data are co
 SEG, SEG_PAD, HIGHPASS = 128, 16, 15    # s, s, Hz: pycbc_inspiral segments and high-pass
 
 
-def contours(cfg, tgt):
-    """Curves of the image as (points (row, col), closed): DexiNed + U^2-Net (background dropped), or the skeleton of the strokes."""
+def contours(cfg, tgt, maps=None):
+    """Curves of the image as (points (row, col), closed): DexiNed + U^2-Net (background dropped), or the skeleton of the strokes.
+    maps: a dict that receives the networks' maps, if they are used."""
     from skimage.morphology import skeletonize
     m, inp = cfg["rearrange"]["modelled"], cfg["input"]
     how = {"auto": "ml" if inp["kind"] == "photo" else "strokes"}.get(m["contours"], m["contours"])
     n = tgt.shape[1]
     if how == "ml":
-        return feature_curves(inp["image"], inp["kind"], n, inp.get("fill", "white"), m, inp.get("crop"))
+        return feature_curves(inp["image"], inp["kind"], n, inp.get("fill", "white"), m, inp.get("crop"), maps)
     return chain(skeletonize(tgt.mean(0) > 0.4), m["max_curves"], m["min_curve"])
 
 
@@ -214,17 +215,51 @@ def mosaic(maps, dists, channel, blend, n):
     return out
 
 
+def prepare(cfg, tgt, maps=None):
+    """What the image alone decides -> its curves and their pieces (cut); sets m["rows"], the rows per unit of ln f."""
+    m, n, fr = cfg["rearrange"]["modelled"], cfg["transform"]["pixels"], cfg["transform"]["frange"]
+    m["rows"] = n / np.log(fr[1] / fr[0])
+    curves = contours(cfg, tgt, maps)
+    pieces = cut(curves, m, n, fr)
+    if not pieces:
+        raise ValueError("no contour found in the image: lower min_curve or try another contours setting")
+    return curves, pieces
+
+
+def dry_run(cfg, tgt, stop):
+    """The run stopped before any data is read, its figures in output_dir/dry_run. stop: contours (contours.png) or templates (also
+    ideal.png, all the templates together; templates.png; match.png; bank.hdf)."""
+    from gwarhol import modelled_figures as figures
+    m, n, fr, q = cfg["rearrange"]["modelled"], cfg["transform"]["pixels"], cfg["transform"]["frange"], cfg["transform"]["q"]
+    out, maps = os.path.join(cfg["output_dir"], "dry_run"), {}
+    os.makedirs(out, exist_ok=True)
+    curves, pieces = prepare(cfg, tgt, maps)
+    figures.contours(cfg, tgt, curves, maps, f"{out}/contours.png")
+    print(f"{len(curves)} contours" + (" (max_curves reached: weaker lines were dropped)" if len(curves) >= m["max_curves"] else "") +
+          f", {sum(len(p[0]) for p in pieces)} pieces", flush=True)
+    if stop == "templates":
+        bank = write_bank(f"{out}/bank.hdf", pieces, m, n, fr)
+        nodes = [{"curve": i, "lam": float(l), "dlnf": 0.0, "stretch": 1.0, "column": float(x)} for i, (_, cols) in enumerate(pieces)
+                 for l, x in enumerate(cols)]                         # one template per piece, as if each had been found exactly
+        pics = [picture(c, pieces, m, n, fr, q)[0] for c in nodes]
+        res = {"triggers": nodes, "tracks": [pixels(c, pieces, m, n, fr) for c in nodes], "pieces": pieces, "bank": bank, "pictures": pics,
+               "ideal": np.max(pics, 0), "templates": len(bank)}
+        figures.ideal(cfg, res, f"{out}/ideal.png")
+        for f in (figures.templates, figures.match):
+            if cfg["outputs"][f.__name__]:
+                f(cfg, res, f"{out}/{f.__name__}.png")
+        print(f"{len(bank)} templates", flush=True)
+    print(f"dry run: stopped after the {stop}, see {out}", flush=True)
+
+
 def run(cfg, tgt, gps0, gps1):
     """-> dict: image and control (3, n, n), the triggers, pieces, sources and spectrograms."""
     from concurrent.futures import ThreadPoolExecutor
     from gwarhol.data import strain, valid_segments
     m, n, fr, q = cfg["rearrange"]["modelled"], cfg["transform"]["pixels"], cfg["transform"]["frange"], cfg["transform"]["q"]
-    m["rows"] = n / np.log(fr[1] / fr[0])                             # rows per unit of ln f
     dets, work = cfg["data"]["detectors"], os.path.join(cfg["output_dir"], "search")
     os.makedirs(work, exist_ok=True)
-    pieces = cut(contours(cfg, tgt), m, n, fr)
-    if not pieces:
-        raise ValueError("no contour found in the image: lower min_curve or try another contours setting")
+    _, pieces = prepare(cfg, tgt)
     bank = write_bank(f"{work}/bank.hdf", pieces, m, n, fr)
     print(f"{len(pieces)} contours, {sum(len(p[0]) for p in pieces)} pieces, {len(bank)} templates", flush=True)
     stretches, jobs, sources = [], [], {}
@@ -366,9 +401,13 @@ def write(cfg, tgt, res):
           f"; likeness {res['likeness'][0]:.2f} (random times {res['likeness'][1]:.2f}); image score {res['score'][0]:.3f} (random times {res['score'][1]:.3f})", flush=True)
 
 
-def main(cfg):
+def main(cfg, stop=None):
+    """stop: contours | templates, the dry runs; None: the whole search."""
     from gwarhol.data import span
     from gwarhol.image import load_target
     i = cfg["input"]
     tgt = load_target(i["image"], i["kind"], cfg["transform"]["pixels"], i.get("fill", "white"), i.get("crop"))
-    write(cfg, tgt, run(cfg, tgt, *span(cfg["data"])))
+    if stop:
+        dry_run(cfg, tgt, stop)
+    else:
+        write(cfg, tgt, run(cfg, tgt, *span(cfg["data"])))

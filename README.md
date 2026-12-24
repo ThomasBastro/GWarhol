@@ -281,6 +281,26 @@ rearrange:
     growth_steps: 6            # images of growth.gif, each from twice the data of the one before (1: none)
 ```
 
+### Dry runs
+
+Two ways to stop early and check the settings before the search. Neither reads any strain; both take seconds:
+
+```bash
+GWarhol modelled examples/jhon_rod/config_modelled.yaml --dry-run contours
+```
+
+```bash
+GWarhol modelled examples/jhon_rod/config_modelled.yaml --dry-run templates
+```
+
+| Stops | Written in `output_dir/dry_run/` |
+|---|---|
+| `contours`: once the lines are extracted | `contours.png`: the image as cropped; for a photo, the edge map and the subject's outline; the lines kept, numbered from the strongest |
+| `templates`: just before `pycbc_inspiral` | also `ideal.png`, all the templates together without noise: the best image the data could give; `templates.png`, six of them; `match.png`; `bank.hdf` |
+
+What to change after `contours.png`: a missing line that shows in the edge map needs a lower `edge_level` or `separation`; one outside the
+subject's outline, `subject_only: false`; a head cut off, another `crop` (it may go beyond the image, which is then padded in black).
+
 ### Outputs
 
 The name is the file's, without its extension, except for `sound`:

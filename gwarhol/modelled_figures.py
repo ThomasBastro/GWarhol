@@ -1,4 +1,4 @@
-"""Figures of the modelled mode. The picture: reconstruction.gif (the mosaic built trigger by trigger), growth.gif (the same search on
+"""Figures of the modelled mode. The dry runs: contours.png, ideal.png. The picture: reconstruction.gif (the mosaic built trigger by trigger), growth.gif (the same search on
 more and more data), quality.png (how well each piece is found). The templates: templates.png, bank.png, match.png (how alike they are),
 templates.wav and data.wav (heard piece by piece). The search: timeline.png (when the triggers are), fits.png (data, template, residual),
 chisq.png (SNR against chi-squared), qq.png (SNR against Gaussian noise)."""
@@ -31,20 +31,63 @@ def _waveform(c, res, cfg):
     return t0 + np.arange(len(x)) / approximant.FS, x, tr
 
 
+def contours(cfg, tgt, curves, maps, path):
+    """Quality check of the lines, before any search: the image; for the networks' contours their edge map, with the subject's outline;
+    the lines kept over the dimmed image, numbered from the strongest."""
+    m, n, fr = cfg["rearrange"]["modelled"], cfg["transform"]["pixels"], cfg["transform"]["frange"]
+    plt.rcParams.update(PRD)
+    k = 3 if maps else 2
+    fig, ax = plt.subplots(1, k, figsize=(4.4 * k, 5.2), layout="constrained")
+    ax[0].imshow(tgt.transpose(1, 2, 0), origin="lower")
+    ax[0].set_title("image, as used", fontsize=10)
+    if maps:
+        box = (-0.5, n - 0.5, -0.5, n - 0.5)
+        ax[1].imshow(maps["edge"][::-1], origin="lower", extent=box, cmap="gray", vmin=0, vmax=1)
+        if (maps["subject"] > 0.5).any() and not (maps["subject"] > 0.5).all():
+            ax[1].contour(maps["subject"][::-1], [0.5], origin="lower", extent=box, colors="tab:cyan", linewidths=1)
+        ax[1].set_title(f"edge probability (kept above {m['edge_level']:g})\nblue: the subject" + ("" if m["subject_only"] else " (not used)"), fontsize=10)
+    ax[-1].imshow(0.35 * tgt.mean(0), origin="lower", cmap="gray", vmin=0, vmax=1)
+    for i, (c, closed) in enumerate(curves):
+        c = np.concatenate([c, c[:1]]) if closed else c
+        ax[-1].plot(c[:, 1], c[:, 0], lw=1.6, color=plt.get_cmap("hsv")(i * 0.618 % 1))
+        p = c[len(c) // 2]
+        ax[-1].annotate(str(i + 1), (p[1], p[0]), xytext=(2, 2), textcoords="offset points", fontsize=7, color="white")
+    ax[-1].set_title(f"{len(curves)} line{'s' * (len(curves) > 1)} kept (max_curves {m['max_curves']})", fontsize=10)
+    for a in ax:
+        _axes(a, m, n, fr)
+        a.set_aspect("equal"); a.set_xlabel("time (s)")
+    ax[0].set_ylabel("frequency (Hz)")
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
+def ideal(cfg, res, path):
+    """All the templates together, without noise: the best image the data could give."""
+    m, n, fr = cfg["rearrange"]["modelled"], cfg["transform"]["pixels"], cfg["transform"]["frange"]
+    plt.rcParams.update(PRD)
+    fig, ax = plt.subplots(figsize=(5.4, 5.4), layout="constrained")
+    ax.imshow(res["ideal"], origin="lower", cmap="magma", vmin=0, vmax=1, interpolation="nearest")
+    _axes(ax, m, n, fr)
+    ax.set_xlabel("time (s)"); ax.set_ylabel("frequency (Hz)")
+    ax.set_title(f"{len(res['tracks'])} pieces, {res['templates']} templates", fontsize=10)
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
 def templates(cfg, res, path):
     """SHOWN templates spread over the slopes and frequencies: its place in the image; its whitened waveform; its own spectrogram;
-    the data's at its best trigger."""
+    the data's at its best trigger (not in a dry run: no data)."""
     m, n, fr, dets = cfg["rearrange"]["modelled"], cfg["transform"]["pixels"], cfg["transform"]["frange"], cfg["data"]["detectors"]
     slope = [np.arctan2(np.ptp(p[:, 0]), np.ptp(p[:, 1])) for p in res["tracks"]]
     pick = []
     for i, g in enumerate(np.array_split(np.argsort(slope), min(SHOWN, len(slope)))):    # flat -> vertical
         third = np.array_split(sorted(g, key=lambda k: res["tracks"][k][:, 0].mean()), 3)[(1, 2, 0)[i % 3]]   # middle, high, low
-        pick.append(max(third if len(third) else g, key=lambda k: res["triggers"][k]["likeness"]))
+        pick.append(max(third if len(third) else g, key=lambda k: res["triggers"][k].get("likeness", 0)))
+    data = "maps" in res
     plt.rcParams.update(PRD)
-    fig, ax = plt.subplots(4, len(pick), figsize=(1.55 * len(pick) + 0.5, 6.4), layout="constrained", squeeze=False)
+    fig, ax = plt.subplots(3 + data, len(pick), figsize=(1.55 * len(pick) + 0.5, 4.8 + 1.6 * data), layout="constrained", squeeze=False)
     for a, k in zip(ax.T, pick):
         c, p = res["triggers"][k], res["tracks"][k]
-        col = CHANNEL_COLOURS[dets.index(c["detector"])]
         for q in res["tracks"]:
             a[0].plot(q[:, 1], q[:, 0], color="0.75", lw=0.6)
         a[0].plot(p[:, 1], p[:, 0], color="black", lw=2)
@@ -55,13 +98,15 @@ def templates(cfg, res, path):
         f0, f1 = tr[:, 1].min(), tr[:, 1].max()
         a[1].set_title(f"{f0:.0f}-{f1:.0f} Hz" if f1 - f0 > 1 else f"{f0:.0f} Hz", fontsize=7, pad=2)
         r0, c0 = np.clip(p.mean(0), 15.5, n - 16.5)
-        for b, im in ((a[2], res["pictures"][k]), (a[3], res["maps"][k])):
+        for b, im in zip(a[2:], (res["pictures"][k], res["maps"][k] if data else None)):
             b.imshow(im, origin="lower", cmap="magma", vmin=0, vmax=1, interpolation="nearest")
             _axes(b, m, n, fr)
             b.set_xlim(c0 - 16, c0 + 16); b.set_ylim(r0 - 16, r0 + 16)
             b.set_xticks([])
-        a[3].set_xlabel(f"{c['detector']}, SNR {c['snr']:.1f}\n" + rf"$\chi^2_r$ {c['chisq']:.1f}, likeness {c['likeness']:.2f}", fontsize=7)
-        a[3].spines[:].set_color(col); a[3].spines[:].set_linewidth(1.5)
+        if data:
+            a[3].set_xlabel(f"{c['detector']}, SNR {c['snr']:.1f}\n" + rf"$\chi^2_r$ {c['chisq']:.1f}, likeness {c['likeness']:.2f}", fontsize=7)
+            a[3].spines[:].set_linewidth(1.5)
+            a[3].spines[:].set_color(CHANNEL_COLOURS[dets.index(c["detector"])])
         a[0].tick_params(labelsize=6); a[1].tick_params(labelsize=6)
         for b in a[2:]:
             b.tick_params(labelsize=6)

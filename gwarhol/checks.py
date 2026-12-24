@@ -729,6 +729,25 @@ def check_cli():
         assert not run.called
 
 
+def check_dry_run():
+    """--dry-run contours | templates: their figures only, in dry_run/, no strain read and no search started."""
+    import os, tempfile
+    from unittest import mock
+    from typer.testing import CliRunner
+    from gwarhol._cli import app
+    out = tempfile.mkdtemp()
+    text = open("examples/jhon_rod/config_modelled.yaml").read().replace("examples/jhon_rod/output_modelled", out + "/o")
+    tmp = _yaml(out + "/c.yaml", text)
+    files = {"contours": ["contours.png"], "templates": ["bank.hdf", "contours.png", "ideal.png", "templates.png"]}
+    with mock.patch("gwarhol.data.strain") as read, mock.patch("gwarhol.data.valid_segments") as ask, mock.patch("subprocess.Popen") as start:
+        for stop, names in files.items():
+            r = CliRunner().invoke(app, ["modelled", tmp, "--dry-run", stop, "--skip", "match"])
+            assert r.exit_code == 0, r.output
+            assert os.listdir(out + "/o") == ["dry_run"] and sorted(os.listdir(out + "/o/dry_run")) == names, stop
+        assert not (read.called or ask.called or start.called)
+    assert CliRunner().invoke(app, ["modelled", tmp, "--dry-run", "nope"]).exit_code == 2
+
+
 def check_modelled_config():
     """Defaults filled in, any window length accepted, a misspelt option refused."""
     from gwarhol.config import load_config

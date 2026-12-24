@@ -22,6 +22,7 @@ Run everything from the repo root: image paths in the configs and checks are rel
 pip install -e .                                          # installs the GWarhol command (`python -m gwarhol` is the same)
 GWarhol structure examples/jhon_rod/config_deform.yaml    # structures mode (in use; also per_channel, joint), writes to output_dir
 GWarhol modelled examples/jhon_rod/config_modelled.yaml   # modelled mode; --skip <output> to leave an output out
+GWarhol modelled <config> --dry-run contours|templates    # stops before any data is read; figures in output_dir/dry_run
 python -m gwarhol.checks                                  # all self-checks (no pytest, no linter)
 python -m gwarhol.checks joint exif                       # only check_joint and check_exif
 ```

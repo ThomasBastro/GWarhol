@@ -172,11 +172,13 @@ def trace(edge, level, turn=50):
     return lines
 
 
-def feature_curves(path, kind, n, fill, m, crop=None):
+def feature_curves(path, kind, n, fill, m, crop=None, maps=None):
     """Main lines of a photo, for the modelled mode, in the target's frame: traced on the full resolution edge map (eyes, mouth and nose
     vanish at 128 pixels), then taken by decreasing strength (sum of the edge probability along the line); the parts of a line closer
-    than m["separation"] px to those already taken are dropped, and the lines outside the subject if m["subject_only"]."""
+    than m["separation"] px to those already taken are dropped, and the lines outside the subject if m["subject_only"]. maps: a dict that receives the networks' edge and subject maps."""
     edge, sal = _ml_maps(path, kind, fill, crop)
+    if maps is not None:
+        maps.update(edge=edge, subject=sal)
     f = ML_PX / n
     if m["subject_only"] and (sal > 0.5).any():
         edge = edge * ndimage.binary_dilation(sal > 0.5, iterations=int(2 * f))
