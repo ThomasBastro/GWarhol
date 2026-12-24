@@ -296,7 +296,7 @@ GWarhol modelled examples/jhon_rod/config_modelled.yaml --dry-run templates
 | Stops | Written in `output_dir/dry_run/` |
 |---|---|
 | `contours`: once the lines are extracted | `contours.png`: the image as cropped; for a photo, the edge map and the subject's outline; the lines kept, numbered from the strongest |
-| `templates`: just before `pycbc_inspiral` | also `ideal.png`, all the templates together without noise: the best image the data could give; `templates.png`, six of them; `match.png`; `bank.hdf` |
+| `templates`: just before `pycbc_inspiral` | also `ideal.png`, all the templates together without noise: the best image the data could give; `templates.png`, six of them; `waveforms.png`, every one, with the contour numbers of `contours.png`; `match.png`; `bank.hdf` |
 
 What to change after `contours.png`: a missing line that shows in the edge map needs a lower `edge_level` or `separation`; one outside the
 subject's outline, `subject_only: false`; a head cut off, another `crop` (it may go beyond the image, which is then padded in black).
@@ -314,6 +314,7 @@ The name is the file's, without its extension, except for `sound`:
 | `growth` (gif) | the search repeated on the middle 2 min, 4 min, ... of the data (`growth_steps`) |
 | `quality` | every piece coloured by the likeness of the data to its template |
 | `templates`, `bank` | six templates from the contour to the data; all of them |
+| `waveforms` | every template of the bank, one by one: its whitened waveform and its piece of contour, coloured by frequency |
 | `match` | match between templates: gaps and redundancy of the bank |
 | `timeline` | when the triggers are, and which moments draw several pieces |
 | `fits` | whitened data, fitted template, residual |

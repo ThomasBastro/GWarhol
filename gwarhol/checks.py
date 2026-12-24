@@ -729,6 +729,22 @@ def check_cli():
         assert not run.called
 
 
+def check_waveforms():
+    """waveforms.png draws every template of the bank once, for any bank: a single template, shifts and stretches."""
+    import os, tempfile
+    from unittest import mock
+    from gwarhol import modelled_figures as figures
+    from gwarhol.modelled import write_bank
+    tmp, pieces = tempfile.mkdtemp(), _pieces()
+    for extra, some in (({}, [(pieces[0][0][:1], pieces[0][1][:1])]), ({"shifts_px": [-1, 0, 1], "stretches": [0.9, 1.1]}, pieces)):
+        m = {**_m_cfg(), **extra}
+        bank = write_bank(tmp + "/b.hdf", some, m, 128, [35, 512])
+        cfg = {"rearrange": {"modelled": m}, "transform": {"q": 0.0, "frange": [35, 512], "pixels": 128}}
+        with mock.patch.object(figures, "_waveform", wraps=figures._waveform) as w:
+            figures.waveforms(cfg, {"bank": bank, "pieces": some}, tmp + "/w.png")
+        assert w.call_count == len(bank) and os.path.getsize(tmp + "/w.png") > 5000
+
+
 def check_dry_run():
     """--dry-run contours | templates: their figures only, in dry_run/, no strain read and no search started."""
     import os, tempfile
@@ -738,7 +754,7 @@ def check_dry_run():
     out = tempfile.mkdtemp()
     text = open("examples/jhon_rod/config_modelled.yaml").read().replace("examples/jhon_rod/output_modelled", out + "/o")
     tmp = _yaml(out + "/c.yaml", text)
-    files = {"contours": ["contours.png"], "templates": ["bank.hdf", "contours.png", "ideal.png", "templates.png"]}
+    files = {"contours": ["contours.png"], "templates": ["bank.hdf", "contours.png", "ideal.png", "templates.png", "waveforms.png"]}
     with mock.patch("gwarhol.data.strain") as read, mock.patch("gwarhol.data.valid_segments") as ask, mock.patch("subprocess.Popen") as start:
         for stop, names in files.items():
             r = CliRunner().invoke(app, ["modelled", tmp, "--dry-run", stop, "--skip", "match"])

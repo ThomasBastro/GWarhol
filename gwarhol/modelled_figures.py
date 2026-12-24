@@ -1,5 +1,5 @@
 """Figures of the modelled mode. The dry runs: contours.png, ideal.png. The picture: reconstruction.gif (the mosaic built trigger by trigger), growth.gif (the same search on
-more and more data), quality.png (how well each piece is found). The templates: templates.png, bank.png, match.png (how alike they are),
+more and more data), quality.png (how well each piece is found). The templates: templates.png, bank.png, waveforms.png (every one of them), match.png (how alike they are),
 templates.wav and data.wav (heard piece by piece). The search: timeline.png (when the triggers are), fits.png (data, template, residual),
 chisq.png (SNR against chi-squared), qq.png (SNR against Gaussian noise)."""
 import numpy as np
@@ -313,6 +313,50 @@ def qq(cfg, res, path):
     plt.close(fig)
 
 
+def waveforms(cfg, res, path):
+    """Every template of the bank, in its order (along each contour, then the next contour): the whitened waveform, coloured by frequency,
+    and under it its piece of contour. One time scale and one pixel scale for all."""
+    from matplotlib.collections import LineCollection
+    from matplotlib.colors import LogNorm
+    m, fr, b = cfg["rearrange"]["modelled"], cfg["transform"]["frange"], res["bank"]
+    waves, tracks, freqs = [], [], []
+    for c, l, s, x in b:
+        t, w, tr = _waveform({"curve": int(c), "lam": l, "dlnf": s, "stretch": x}, res, cfg)
+        keep = np.flatnonzero(np.abs(w) > 0.01 * np.abs(w).max())
+        t, w = t[keep[0]:keep[-1] + 1], w[keep[0]:keep[-1] + 1]
+        waves.append((t - (t[0] + t[-1]) / 2, w / np.abs(w).max()))
+        y = np.c_[tr[:, 0] / m["dt"], np.log(tr[:, 1]) * m["rows"]]   # px
+        tracks.append(y - (y.min(0) + y.max(0)) / 2); freqs.append(np.exp(np.log(tr[:, 1]).mean()))
+    cols = max(int(np.ceil(np.sqrt(len(b) * 1.1))), 5)                # the footer needs 5
+    rows = int(np.ceil(len(b) / cols))
+    w, h = 1.1, 0.95                                                  # inches: a cell
+    ts = 0.92 * w / max(2 * t[-1] for t, _ in waves)                   # inches per s
+    px = min(0.8 * w, 0.36 * h) / max(np.ptp(y, axis=0).max() for y in tracks)               # inches per pixel
+    at = [((i % cols + 0.5) * w, (rows - i // cols) * h) for i in range(len(b))]              # top centre of every cell
+    plt.rcParams.update(PRD)
+    fig = plt.figure(figsize=(cols * w, rows * h + 0.9))
+    ax = fig.add_axes([0, 0.9 / (rows * h + 0.9), 1, rows * h / (rows * h + 0.9)])
+    style = dict(cmap="turbo", norm=LogNorm(*fr))
+    a = ax.add_collection(LineCollection([np.c_[x + t * ts, y - 0.38 * h + 0.2 * h * v] for (x, y), (t, v) in zip(at, waves)], lw=0.5, **style))
+    d = ax.add_collection(LineCollection([[x, y - 0.8 * h] + z * px for (x, y), z in zip(at, tracks)], lw=1.8, **style))
+    a.set_array(np.array(freqs)); d.set_array(np.array(freqs))
+    for i, ((x, y), f) in enumerate(zip(at, freqs)):
+        new = i == 0 or b[i, 0] != b[i - 1, 0]
+        ax.text(x - 0.46 * w, y - 0.04 * h, f"{i}" + (f"  contour {int(b[i, 0]) + 1}" if new else ""), fontsize=5.5, va="top",
+                color="black" if new else "0.45", weight="bold" if new else "normal")
+        ax.text(x + 0.46 * w, y - 0.96 * h, f"{f:.0f} Hz", fontsize=5.5, va="bottom", ha="right", color="0.45")
+    ax.hlines(np.arange(rows + 1) * h, 0, cols * w, color="0.88", lw=0.4); ax.vlines(np.arange(cols + 1) * w, 0, rows * h, color="0.88", lw=0.4)
+    ax.set_xlim(0, cols * w); ax.set_ylim(0, rows * h); ax.axis("off")
+    foot = fig.add_axes([0, 0, 1, 0.9 / (rows * h + 0.9)]); foot.set_xlim(0, cols * w); foot.set_ylim(0, 0.9); foot.axis("off")
+    foot.plot([0.2, 0.2 + 0.2 * ts], [0.55, 0.55], color="black", lw=1.5); foot.text(0.2, 0.45, "0.2 s (waveforms)", fontsize=7, va="top")
+    foot.text(1.6, 0.55, f"{len(b)} templates, {len(res['pieces'])} contour{'s' * (len(res['pieces']) > 1)}", fontsize=8, va="center")
+    bar = fig.add_axes([1 - 3.2 / (cols * w), 0.5 / (rows * h + 0.9), 2.9 / (cols * w), 0.14 / (rows * h + 0.9)])
+    fig.colorbar(a, cax=bar, orientation="horizontal", ticks=[f for f in FREQ_TICKS if fr[0] <= f <= fr[1]], format="%d")
+    bar.minorticks_off(); bar.tick_params(labelsize=6); bar.set_xlabel("frequency (Hz)", fontsize=7, labelpad=1)
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
 def matches(waves):
     """Match of every pair of unit-norm whitened waveforms, maximised over time and phase: (k, k)."""
     size = 2 ** int(np.ceil(np.log2(2 * max(map(len, waves)))))
@@ -421,7 +465,7 @@ def sound(cfg, res, path_templates, path_data):
 
 def write(cfg, res, out):
     on = cfg["outputs"]
-    for f in (templates, bank, timeline, fits, chisq, qq, match, quality):
+    for f in (templates, bank, waveforms, timeline, fits, chisq, qq, match, quality):
         if on[f.__name__]:
             f(cfg, res, f"{out}/{f.__name__}.png")
     if on["reconstruction"]:

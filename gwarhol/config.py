@@ -28,7 +28,7 @@ MODELLED = {"dt": 0.03125, "piece_px": 8, "max_duration": 1.0, "contours": "auto
 # Files a run can write, by command; all of them unless switched off (outputs: {name: false}, or --skip name). run.json always is.
 OUTPUTS = {"structure": ("output", "animation", "permutations", "channels", "source", "target", "summary"),
            "modelled": ("output", "output_all", "channels", "control", "target", "summary", "reconstruction", "growth", "quality", "templates",
-                        "bank", "match", "timeline", "fits", "chisq", "qq", "sound")}
+                        "bank", "waveforms", "match", "timeline", "fits", "chisq", "qq", "sound")}
 
 
 def load_config(path, command=None):

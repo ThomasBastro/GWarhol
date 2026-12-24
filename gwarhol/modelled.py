@@ -228,7 +228,7 @@ def prepare(cfg, tgt, maps=None):
 
 def dry_run(cfg, tgt, stop):
     """The run stopped before any data is read, its figures in output_dir/dry_run. stop: contours (contours.png) or templates (also
-    ideal.png, all the templates together; templates.png; match.png; bank.hdf)."""
+    ideal.png, all the templates together; templates.png; waveforms.png, every one; match.png; bank.hdf)."""
     from gwarhol import modelled_figures as figures
     m, n, fr, q = cfg["rearrange"]["modelled"], cfg["transform"]["pixels"], cfg["transform"]["frange"], cfg["transform"]["q"]
     out, maps = os.path.join(cfg["output_dir"], "dry_run"), {}
@@ -245,7 +245,7 @@ def dry_run(cfg, tgt, stop):
         res = {"triggers": nodes, "tracks": [pixels(c, pieces, m, n, fr) for c in nodes], "pieces": pieces, "bank": bank, "pictures": pics,
                "ideal": np.max(pics, 0), "templates": len(bank)}
         figures.ideal(cfg, res, f"{out}/ideal.png")
-        for f in (figures.templates, figures.match):
+        for f in (figures.templates, figures.waveforms, figures.match):
             if cfg["outputs"][f.__name__]:
                 f(cfg, res, f"{out}/{f.__name__}.png")
         print(f"{len(bank)} templates", flush=True)
