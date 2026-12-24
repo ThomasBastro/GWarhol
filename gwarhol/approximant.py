@@ -102,12 +102,63 @@ def register():
     add_length_estimator(NAME, length)
 
 
+def _accelerate_ifft():
+    """Unnormalised inverse FFT of complex64 arrays of 2^k samples by Apple's Accelerate -> f(x, out); None elsewhere than on a Mac."""
+    import ctypes as c
+    import sys
+    if sys.platform != "darwin":
+        return None
+    lib, ptr, stride = c.CDLL("/System/Library/Frameworks/Accelerate.framework/Accelerate"), c.c_void_p, c.c_long
+    lib.vDSP_create_fftsetup.restype, lib.vDSP_create_fftsetup.argtypes = ptr, [c.c_ulong, c.c_int]
+    lib.vDSP_ctoz.argtypes = lib.vDSP_ztoc.argtypes = [ptr, stride, ptr, stride, c.c_ulong]
+    lib.vDSP_fft_zipt.argtypes = [ptr, ptr, stride, ptr, c.c_ulong, c.c_int]
+    plans = {}
+
+    def ifft(x, out):
+        n = len(x)
+        if n not in plans:
+            mem = np.empty((4, n), np.float32)                         # real and imaginary parts: the data, then the work space
+            pair = lambda a, b: (ptr * 2)(a.ctypes.data, b.ctypes.data)
+            plans[n] = lib.vDSP_create_fftsetup(n.bit_length() - 1, 0), pair(*mem[:2]), pair(*mem[2:]), mem
+        setup, z, work, _ = plans[n]
+        lib.vDSP_ctoz(x.ctypes.data, 2, z, 1, n)
+        lib.vDSP_fft_zipt(setup, z, 1, work, n.bit_length() - 1, -1)
+        lib.vDSP_ztoc(z, 1, out.ctypes.data, 2, n)
+    return ifft
+
+
+def fast_fft():
+    """Most of a search is one inverse FFT per template and segment. Where PyCBC finds neither FFTW nor MKL (the pip package on a Mac) it
+    falls back on numpy: there, scipy's FFTs instead (2 times faster), and Accelerate's for the matched filter (7 times). Nothing changes
+    where PyCBC has a library of its own."""
+    import scipy.fft
+    from pycbc.fft import npfft
+
+    class Numpy:
+        fft = scipy.fft
+
+        def __getattr__(self, name):
+            return getattr(np, name)
+    npfft.numpy = Numpy()
+    ifft, slow = _accelerate_ifft(), npfft.IFFT.execute
+
+    def execute(self):
+        x, out = self.invec.data, self.outvec.data
+        n = self.size
+        if (ifft is None or self.nbatch != 1 or n & (n - 1) or not len(x) == len(out) == n or not x.dtype == out.dtype == np.complex64
+                or not (x.flags.c_contiguous and out.flags.c_contiguous) or self.invec.ptr == self.outvec.ptr):
+            return slow(self)
+        ifft(x, out)
+    npfft.IFFT.execute = execute
+
+
 if __name__ == "__main__":                                            # pycbc_inspiral that knows the approximant, same arguments
     import runpy
     import os
     import sys
     from gwarhol import approximant
     approximant.register()
+    approximant.fast_fft()
     exe = os.path.join(os.path.dirname(sys.executable), "pycbc_inspiral")
     sys.argv[0] = exe
     runpy.run_path(exe, run_name="__main__")

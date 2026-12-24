@@ -230,8 +230,9 @@ search on more and more data.</em></p>
 ### How it works
 
 1. **Contours.** The background is dropped (U²-Net) and the image reduced to its lines, strongest first, traced on the full
-   resolution edge map (DexiNed) so that eyes, nose and mouth survive; for a drawing, the middle of its strokes. The lines are cut
-   into short overlapping pieces.
+   resolution edge map (DexiNed) so that eyes, nose and mouth survive; for a drawing, the middle of its strokes; for a black
+   and white image, the borders between dark and light (`contours: silhouette`, see below). The lines are cut into short
+   overlapping pieces.
 2. **Templates.** With `dt` seconds per column and a log frequency axis, a piece is a track f(t). It becomes a waveform as a chain of
    wave packets whose phase advances by 2π f dt, so any shape works (flat, vertical, closed), and is coloured by the detector's noise
    spectrum. The templates are short on purpose: a short one gathers its SNR in one loud moment, which can be seen. For the same reason
@@ -263,11 +264,11 @@ rearrange:
     dt: 0.03125                # s per pixel (the image spans pixels x dt)
     piece_px: 8                # px, length of a contour piece
     max_duration: 1.0          # s, longer templates are refused
-    contours: auto             # auto (ml for photos, strokes for drawings) | ml | strokes
+    contours: auto             # auto (ml for photos, strokes for drawings) | ml | strokes | silhouette
     max_curves: 60             # lines kept
     min_curve: 5               # px, shortest line kept
     edge_level: 0.5            # ml: edge probability of a line (lower: more detail)
-    separation: 2.0            # ml: px, least distance between two lines
+    separation: 2.0            # ml, silhouette: px, least distance between two lines
     subject_only: true         # ml: lines outside the main subject dropped
     lam_step: 0.5              # bank: spacing along a contour, in pieces
     shifts_px: [0]             # bank: frequency shifts, in pixels, e.g. [-1, 0, 1]
@@ -279,6 +280,28 @@ rearrange:
     blend_px: 2.5              # width of the mosaic's seams
     gamma: 1.5                 # > 1 darkens the noise
     growth_steps: 6            # images of growth.gif, each from twice the data of the one before (1: none)
+```
+
+`contours` sets which lines of the image are searched for:
+
+| Value | Lines | For |
+|---|---|---|
+| `ml` | DexiNed edges, on the U²-Net subject | photos (`auto` with `kind: photo`) |
+| `strokes` | the middle of the bright strokes | line drawings (`auto` with `kind: drawing`) |
+| `silhouette` | the borders between dark and light | filled shapes in black and white: silhouettes, logos, shadow plays |
+
+`silhouette` is never chosen by `auto`. It works for dark on light and light on dark, and needs no network. The lines are traced at the
+middle of the image's grey range, before the padding to a square: neither the bands added by `kind: drawing` nor the sides of the image
+become lines, and a shape cut by a side gives an open line. A uniform image has no line, and the run stops with an error.
+
+```yaml
+input:
+  image: silhouette.png
+  kind: drawing                # padded to a square (photo: cropped)
+rearrange:
+  mode: modelled
+  modelled:
+    contours: silhouette
 ```
 
 ### Dry runs
@@ -331,6 +354,13 @@ The follow-up can keep a loud glitch with a poor chi-squared if its spectrogram 
 ### Run time
 
 One hour of three detectors takes about 1 min for jhon_rod (141 templates), 2 min for a photo (450 templates), once the strain is cached.
+
+Most of it is one inverse FFT per template and stretch of data. PyCBC uses FFTW or MKL if it finds them, else numpy, which is slow; in
+that case the search takes scipy's FFTs instead and, on a Mac, Apple's Accelerate for the matched filter (jhon_rod on an M5: 38 s -> 24 s).
+
+For many images (the frames of a video), `gwarhol.modelled.main_batch(cfg, paths)` searches them together: the data are read and conditioned
+once, the triggers are those of each image searched alone, and each image gets its own folder in `output_dir`. It returns the images
+without a contour, which are skipped. On an M5, two processes of 8 images each take about 8 s per image.
 
 ## Data and networks
 

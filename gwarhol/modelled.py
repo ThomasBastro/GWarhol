@@ -10,7 +10,7 @@ import sys
 import h5py
 import numpy as np
 from gwarhol import approximant
-from gwarhol.contours import chain, feature_curves
+from gwarhol.contours import chain, feature_curves, silhouette_curves
 
 POINTS = 33             # points of a node along its track
 PAD = 64                # s: strain read on each side of the span (less where the detector has no data)
@@ -20,8 +20,13 @@ FAR = 8                 # px: the surroundings of a track, where the data are co
 SEG, SEG_PAD, HIGHPASS = 128, 16, 15    # s, s, Hz: pycbc_inspiral segments and high-pass
 
 
+class NoContour(ValueError):
+    """The image has no line to look for."""
+
+
 def contours(cfg, tgt, maps=None):
-    """Curves of the image as (points (row, col), closed): DexiNed + U^2-Net (background dropped), or the skeleton of the strokes.
+    """Curves of the image as (points (row, col), closed): DexiNed + U^2-Net (background dropped), the borders between dark
+    and light (silhouette), or the skeleton of the strokes.
     maps: a dict that receives the networks' maps, if they are used."""
     from skimage.morphology import skeletonize
     m, inp = cfg["rearrange"]["modelled"], cfg["input"]
@@ -29,6 +34,8 @@ def contours(cfg, tgt, maps=None):
     n = tgt.shape[1]
     if how == "ml":
         return feature_curves(inp["image"], inp["kind"], n, inp.get("fill", "white"), m, inp.get("crop"), maps)
+    if how == "silhouette":
+        return silhouette_curves(inp["image"], inp["kind"], n, inp.get("fill", "white"), m, inp.get("crop"))
     return chain(skeletonize(tgt.mean(0) > 0.4), m["max_curves"], m["min_curve"])
 
 
@@ -222,7 +229,7 @@ def prepare(cfg, tgt, maps=None):
     curves = contours(cfg, tgt, maps)
     pieces = cut(curves, m, n, fr)
     if not pieces:
-        raise ValueError("no contour found in the image: lower min_curve or try another contours setting")
+        raise NoContour("no contour found in the image: lower min_curve or try another contours setting")
     return curves, pieces
 
 
@@ -254,12 +261,19 @@ def dry_run(cfg, tgt, stop):
 
 def run(cfg, tgt, gps0, gps1):
     """-> dict: image and control (3, n, n), the triggers, pieces, sources and spectrograms."""
-    from concurrent.futures import ThreadPoolExecutor
+    pieces = prepare(cfg, tgt)[1]
+    found, stretches, sources = scan(cfg, [pieces], gps0, gps1)
+    return compose(cfg, pieces, *found[0], stretches, sources, gps0, gps1)
+
+
+def scan(cfg, images, gps0, gps1):
+    """One search for several images (their pieces): the data are read, conditioned and filtered once, with all the templates in one bank.
+    -> per image its bank and its triggers [(stretch index, triggers)], as if searched alone; the stretches of data; their sources."""
     from gwarhol.data import strain, valid_segments
     m, n, fr, q = cfg["rearrange"]["modelled"], cfg["transform"]["pixels"], cfg["transform"]["frange"], cfg["transform"]["q"]
     dets, work = cfg["data"]["detectors"], os.path.join(cfg["output_dir"], "search")
     os.makedirs(work, exist_ok=True)
-    _, pieces = prepare(cfg, tgt)
+    pieces = [p for image in images for p in image]
     bank = write_bank(f"{work}/bank.hdf", pieces, m, n, fr)
     print(f"{len(pieces)} contours, {sum(len(p[0]) for p in pieces)} pieces, {len(bank)} templates", flush=True)
     stretches, jobs, sources = [], [], {}
@@ -284,6 +298,19 @@ def run(cfg, tgt, gps0, gps1):
         trigs.append((i, {k: v[ok] for k, v in t.items()}))
         print(f"{tag}: {ok.sum()} triggers", flush=True)
 
+    found, first = [], np.r_[0, np.cumsum([len(image) for image in images])]
+    for c0, c1 in zip(first, first[1:]):                              # an image's curves, so its templates, are consecutive in the bank
+        b0, b1 = np.searchsorted(bank[:, 0], [c0, c1])
+        own = [(i, (t["template"] >= b0) & (t["template"] < b1), t) for i, t in trigs]
+        found.append((bank[b0:b1] - [c0, 0, 0, 0], [(i, {**{k: v[ok] for k, v in t.items()}, "template": t["template"][ok] - b0}) for i, ok, t in own]))
+    return found, stretches, sources
+
+
+def compose(cfg, pieces, bank, trigs, stretches, sources, gps0, gps1):
+    """The image made of the best triggers of its pieces: what run returns."""
+    from concurrent.futures import ThreadPoolExecutor
+    m, n, fr, q = cfg["rearrange"]["modelled"], cfg["transform"]["pixels"], cfg["transform"]["frange"], cfg["transform"]["q"]
+    dets = cfg["data"]["detectors"]
     key = lambda c: (c["curve"], c["lam"], c["dlnf"], c["stretch"])
     start = lambda c: c["gps"] - (c["column"] + 0.5) * m["dt"]        # GPS time of the image's left side
     pics, seen, shown = {}, {}, {}                                    # by template; by template and trigger
@@ -399,6 +426,27 @@ def write(cfg, tgt, res):
     print(f"{len(snr)} triggers, SNR median {np.median(snr):.1f}, max {max(snr):.1f}; " +
           ", ".join(f"{d} {sum(c['detector'] == d for c in res['triggers'])}" for d in dets) +
           f"; likeness {res['likeness'][0]:.2f} (random times {res['likeness'][1]:.2f}); image score {res['score'][0]:.3f} (random times {res['score'][1]:.3f})", flush=True)
+
+
+def main_batch(cfg, images):
+    """Several images (paths) with the options of one config, one search for all of them (scan). Each is written as a run of its own in
+    output_dir/<file name>; -> the images left out, those without a contour."""
+    from gwarhol.data import span
+    from gwarhol.image import load_target
+    i, gps, jobs, empty = cfg["input"], span(cfg["data"]), [], []
+    for path in images:
+        c = {**cfg, "input": {**i, "image": path}, "output_dir": os.path.join(cfg["output_dir"], os.path.splitext(os.path.basename(path))[0])}
+        tgt = load_target(path, i["kind"], cfg["transform"]["pixels"], i.get("fill", "white"), i.get("crop"))
+        try:
+            jobs.append((c, tgt, prepare(c, tgt)[1]))
+        except NoContour:
+            empty.append(path)
+    if jobs:
+        found, stretches, sources = scan(cfg, [p for _, _, p in jobs], *gps)
+        for (c, tgt, pieces), (bank, trigs) in zip(jobs, found):
+            os.makedirs(c["output_dir"], exist_ok=True)
+            write(c, tgt, compose(c, pieces, bank, trigs, stretches, sources, *gps))
+    return empty
 
 
 def main(cfg, stop=None):
