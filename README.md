@@ -355,6 +355,13 @@ The follow-up can keep a loud glitch with a poor chi-squared if its spectrogram 
 
 One hour of three detectors takes about 1 min for jhon_rod (141 templates), 2 min for a photo (450 templates), once the strain is cached.
 
+Most of it is one inverse FFT per template and stretch of data. PyCBC uses FFTW or MKL if it finds them, else numpy, which is slow; in
+that case the search takes scipy's FFTs instead and, on a Mac, Apple's Accelerate for the matched filter (jhon_rod on an M5: 38 s -> 24 s).
+
+For many images (the frames of a video), `gwarhol.modelled.main_batch(cfg, paths)` searches them together: the data are read and conditioned
+once, the triggers are those of each image searched alone, and each image gets its own folder in `output_dir`. It returns the images
+without a contour, which are skipped. On an M5, two processes of 8 images each take about 8 s per image.
+
 ## Data and networks
 
 - **Strain** comes from local HDF5 frames (`FRAMES` in `gwarhol/data.py`) when present, otherwise from [GWOSC](https://gwosc.org)

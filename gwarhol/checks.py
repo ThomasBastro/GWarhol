@@ -670,6 +670,42 @@ def check_modelled_search():
     assert abs(top["snr"] - 20) < 3 and abs(top["node"] - node) <= 1 and abs(top["gps"] - 1000 - tc) < 0.1 and top["chisq"] < 3, top
 
 
+def check_fast_fft():
+    """The inverse FFT of the search (Accelerate on a Mac, else PyCBC's own) is numpy's, unnormalised, also when not a power of two."""
+    from pycbc.fft import npfft
+    from pycbc.types import Array
+    from gwarhol.approximant import fast_fft
+    old = npfft.numpy, npfft.IFFT.execute
+    fast_fft()
+    try:
+        for n in (2 ** 12, 2 ** 18, 3000):
+            x = np.random.default_rng(0).normal(size=(2, n))
+            x, out = Array((x[0] + 1j * x[1]).astype(np.complex64)), Array(np.zeros(n, np.complex64))
+            npfft.IFFT(x, out).execute()
+            want = np.fft.ifft(x.numpy().astype(complex)) * n
+            assert np.abs(out.numpy() - want).max() < 1e-5 * np.abs(want).max(), n
+    finally:
+        npfft.numpy, npfft.IFFT.execute = old
+
+
+def check_modelled_scan():
+    """Two images searched together get the triggers and the bank each has when searched alone."""
+    from unittest.mock import patch
+    from gwpy.timeseries import TimeSeries
+    from gwarhol.modelled import scan
+    ts = TimeSeries(np.random.default_rng(0).normal(size=256 * 4096) * 1e-23, t0=1000, sample_rate=4096)
+    a, b = _pieces()[:1], _pieces()[1:]
+    with tempfile.TemporaryDirectory() as d, patch("gwarhol.data.strain", lambda *x: (ts, "noise")), \
+            patch("gwarhol.data.valid_segments", lambda *x: [(1000, 1256)]):
+        cfg = {"rearrange": {"modelled": _m_cfg()}, "transform": {"pixels": 128, "frange": [35, 512], "q": 0.0},
+               "data": {"detectors": ["H1"]}, "output_dir": d}
+        both = scan(cfg, [a, b], 1016, 1240)[0]
+        for image, (bank, trigs) in zip((a, b), both):
+            alone, t = scan(cfg, [image], 1016, 1240)[0][0]
+            assert np.array_equal(bank, alone) and len(t[0][1]["time"]) > 0
+            assert all(np.array_equal(trigs[0][1][k], v) for k, v in t[0][1].items()), "not the triggers of the image alone"
+
+
 def check_modelled_matches():
     """Match: 1 with itself delayed and phase-shifted, 0 between far frequencies, in between for a small frequency offset."""
     from gwarhol.modelled_figures import matches
