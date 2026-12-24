@@ -760,7 +760,7 @@ def check_outputs_switch():
     assert load_config(_yaml(tmp, BASE))["outputs"] == dict.fromkeys(OUTPUTS["structure"], True)
     on = load_config(_yaml(tmp, BASE + "outputs: {animation: false}\n"), "structure")["outputs"]
     assert not on["animation"] and sum(on.values()) == len(on) - 1
-    for text, command in ((BASE + "outputs: {growth: false}\n", None), (BASE + "outputs: {source: 3}\n", None), (BASE.replace("{lambda", "{mode: joint, lambda"), "modelled")):
+    for text, command in ((BASE + "outputs: {templates: false}\n", None), (BASE + "outputs: {source: 3}\n", None), (BASE.replace("{lambda", "{mode: joint, lambda"), "modelled")):
         try:
             load_config(_yaml(tmp, text), command)
         except ValueError:
@@ -780,7 +780,7 @@ def check_cli():
         assert go("structure", tmp, "--skip", "animation", "--skip", "target") == 0
         assert [k for k, v in run.call_args[0][0]["outputs"].items() if not v] == ["animation", "source", "target"]
         run.reset_mock()
-        assert go("modelled", tmp) == go("structure", tmp, "--skip", "growth") == go("structure", "/nowhere.yaml") == 2
+        assert go("modelled", tmp) == go("structure", tmp, "--skip", "templates") == go("structure", "/nowhere.yaml") == 2
         assert not run.called
 
 
@@ -833,6 +833,42 @@ def check_modelled_config():
         except ValueError:
             continue
         raise AssertionError("misspelt option accepted")
+
+
+def check_ridges_scores():
+    """A piece's track planted in a ridge map is found at its column: the mean of the map along the track peaks there, columns where
+    the track would leave the map are excluded."""
+    from gwarhol.series import track_scores
+    R = np.random.default_rng(0).normal(size=(32, 500))
+    rows, dx = np.array([5, 6, 7, 9, 12]), np.array([-2, -1, 0, 1, 2])
+    R[rows, 200 + dx] += 10
+    s = track_scores(R, rows, dx)
+    assert s.shape == (500,) and s.argmax() == 200 and np.isneginf(s[:2]).all() and np.isneginf(s[-2:]).all(), (s.argmax(), s[:3])
+
+
+def check_ridges_fresh():
+    """A stretch of data serves one piece only: candidates within half a second of a used trigger of the same stretch are dropped."""
+    from gwarhol.series import fresh
+    cands = [{"stretch_index": 0, "gps": 100.2}, {"stretch_index": 1, "gps": 100.2}, {"stretch_index": 0, "gps": 101.0}]
+    assert fresh(cands, [(0, 100.0)]) == cands[1:], fresh(cands, [(0, 100.0)])
+
+
+def check_series_config():
+    """structures.method: chunk is the default (one window, its span checked); series searches a span of any length with the series
+    options; another method or a misspelt series option is refused."""
+    from gwarhol.config import load_config
+    assert load_config("examples/jhon_rod/config_deform.yaml", "structure")["rearrange"]["structures"]["method"] == "chunk"
+    c = load_config("examples/jhon_rod/config_series.yaml", "structure")
+    assert c["rearrange"]["series"]["piece_px"] == 8 and c["transform"]["q"] == 0.0 and c["data"]["window"] == [-1800.0, 1800.0], c
+    p = os.path.join(TMP, "gwarhol_series.yaml")
+    text = open("examples/jhon_rod/config_series.yaml").read()
+    for bad in (text.replace("method: series", "method: nope"), text.replace("piece_px:", "piece_pix:")):
+        open(p, "w").write(bad)
+        try:
+            load_config(p, "structure")
+        except ValueError:
+            continue
+        raise AssertionError("accepted a wrong series config")
 
 
 if __name__ == "__main__":

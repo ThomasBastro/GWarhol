@@ -50,6 +50,10 @@ by FFT cross-correlation, the `deform` largest bent along the best of the curves
 curve fits) → `solve.solve_anchored`, the three channels in parallel.
 Its defaults are `STRUCTURES` in `gwarhol/config.py`. Other modes: `solve.solve_channels` or `solve_joint`.
 
+`structures.method: series` (`gwarhol/series.py`, options `SERIES`) is a second structures method: the image's contour pieces matched to the
+Sato ridges of a whole span (no PyCBC), mosaic and GIFs as in modelled mode. It imports modelled mode's helpers and must not change them
+(`gwarhol/modelled.py`, `modelled_figures.py` stay as they are). Reference config `examples/jhon_rod/config_series.yaml`.
+
 Conventions shared by all modules:
 
 - Source and target are float32 arrays `(3, n, n)` in [0, 1], with **row 0 at the bottom** (lowest frequency). The flip to image order happens only when loading the image and when rendering. Missing detectors become zero channels.

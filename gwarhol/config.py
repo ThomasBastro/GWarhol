@@ -7,10 +7,21 @@ from gwarhol.qtransform import DT
 # thresholds of the Sato ridge filter for glitches, in MAD above its median; min_pixels: smallest glitch; angle_step (deg) and scales (>= 1): placement grid; lambda_object: stiff
 # displacement penalty of structure pixels; object_radius (px): how far a structure pixel may land from its anchor; deform: number of
 # largest structures bent along the image's curves (the others move rigidly); contours: where those curves come from, auto (ml for
-# photos, iso for drawings) | ml (subject outline + learned edges, contours.py) | iso (the luminance iso-line).
+# photos, iso for drawings) | ml (subject outline + learned edges, contours.py) | iso (the luminance iso-line); method: chunk (one window
+# of data rebuilt, the options above) | series (gwarhol/series.py: the image's contour pieces matched to the ridges of a whole span of
+# data, the options SERIES under rearrange.series).
 STRUCTURES = {"chirp_z": 6.0, "ridge_low": 3.0, "ridge_high": 6.0, "min_pixels": 50, "angle_step": 15, "scales": [1.0, 1.25, 1.5], "lambda_object": 0.1,
               "object_radius": 2, "deform": 2, "chirps": 1,
-              "contours": "auto"}
+              "contours": "auto", "method": "chunk"}
+
+# Structures mode, method series (gwarhol/series.py). dt (s): duration of an image pixel; piece_px: length of a contour piece;
+# max_duration (s): longest piece; contours: auto (ml for photos, strokes for drawings) | ml | strokes; max_curves, min_curve (px),
+# edge_level, separation, subject_only: the lines kept (as in modelled mode); shifts_px: frequency shifts tried for a piece; tile_stretch:
+# with q: auto, most the tiles are drawn out along a piece; followup: candidates per piece compared in the spectrogram; blend_px: width
+# of the mosaic's seams; gamma: tone curve of the spectrograms; growth_steps: images of growth.gif, each from twice the data before.
+SERIES = {"dt": 0.03125, "piece_px": 8, "max_duration": 1.0, "contours": "auto", "max_curves": 60, "min_curve": 5, "edge_level": 0.5,
+          "separation": 2.0, "subject_only": True, "shifts_px": [0], "tile_stretch": 3.0, "followup": 50, "blend_px": 2.5, "gamma": 1.5,
+          "growth_steps": 6}
 
 # Modelled mode defaults (gwarhol/modelled.py). dt (s): duration of an image pixel, short so that a template is short and its SNR is
 # gathered in a loud moment; piece_px: length of a contour piece; max_duration (s): longest template allowed; contours: auto (ml for
@@ -27,7 +38,8 @@ MODELLED = {"dt": 0.03125, "piece_px": 8, "max_duration": 1.0, "contours": "auto
 
 
 # Files a run can write, by command; all of them unless switched off (outputs: {name: false}, or --skip name). run.json always is.
-OUTPUTS = {"structure": ("output", "animation", "permutations", "channels", "source", "target", "summary"),
+OUTPUTS = {"structure": ("output", "animation", "permutations", "channels", "source", "target", "summary",
+                         "output_all", "control", "reconstruction", "growth", "pieces"),        # the last five: method series only
            "modelled": ("output", "output_all", "channels", "control", "target", "summary", "reconstruction", "growth", "quality", "templates",
                         "bank", "waveforms", "match", "timeline", "fits", "chisq", "qq", "sound")}
 
@@ -56,6 +68,20 @@ def load_config(path, command=None):
         raise ValueError("joint mode needs lambda > 0 (lambda = 0 is a full 3D assignment, too large at 128 x 128)")
     if r["mode"] == "structures":
         r["structures"] = {**STRUCTURES, **r.get("structures", {})}
+        if r["structures"]["method"] not in ("chunk", "series"):
+            raise ValueError("structures method: chunk (one window of data rebuilt) or series (contour pieces found in a whole span)")
+        if r["structures"]["method"] == "series":                      # the span is searched, not shown: any length
+            r["series"] = {**SERIES, **r.get("series", {})}
+            if set(r["series"]) != set(SERIES):
+                raise ValueError(f"unknown series options: {sorted(set(r['series']) - set(SERIES))}")
+            if "mdc" in d:
+                raise ValueError("method series reads detector strain only (no data.mdc)")
+            t["q"] = 0.0 if t.get("q", "auto") == "auto" else float(t["q"])  # 0: adapted to each piece
+            if d["source"] == "event":
+                d["event_gps"], d["window"] = float(d["event_gps"]), [float(x) for x in d["window"]]
+            else:
+                d["interval"] = [float(x) for x in d["interval"]]
+            return c
     n = t["pixels"]
     if r["mode"] == "modelled":
         t["q"] = 0.0 if t.get("q", "auto") == "auto" else float(t["q"])     # 0: adapted to each piece

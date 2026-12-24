@@ -5,20 +5,21 @@
 Pop-art pictures made of gravitational-wave data. GWarhol rebuilds an input image (a photo or a drawing) from the Q-transforms of up
 to three detectors, one per colour channel: **H1 → red, L1 → green, V1 → blue**. It does so in two ways:
 
-| | [Structures mode](#structures-mode) | [Modelled mode](#modelled-mode) |
-|---|---|---|
-| Idea | the pixels of the Q-transforms are **moved** to form the image | the image is **searched for** in the data, as a CBC signal is |
-| Method | unmodelled: chirp and glitches found, kept whole and bent along the image's lines, noise sorted around them | matched filter: the image's lines are the templates of a `pycbc_inspiral` search |
-| Data | 32 s around an event | any length, one hour in the example |
-| Result | close to the image, every pixel used exactly once | the data's best match to the image, on real noise |
+| | [Structures, series](#method-series-a-whole-span-piece-by-piece) | [Modelled mode](#modelled-mode) | [Structures, chunk](#method-chunk-one-window-every-pixel-moved) |
+|---|---|---|---|
+| Idea | the image is **searched for** in the data, without a signal model | the image is **searched for** in the data, as a CBC signal is | the pixels of the Q-transforms are **moved** to form the image |
+| Method | unmodelled: the image's lines matched to the ridges (Sato filter) of the spectrograms | matched filter: the image's lines are the templates of a `pycbc_inspiral` search | chirp and glitches found, kept whole and bent along the image's lines, noise sorted around them |
+| Data | any length, one hour in the examples | any length, one hour in the examples | 32 s around an event |
+| Result | the data's best match to the image, on real noise | the same, with a matched filter | close to the image, every pixel used exactly once |
 
 <p align="center">
-  <img src="examples/jhon_rod/output_deform/anim_lambda0.gif" width="34%" alt="jhon_rod, structures mode">
-  <img src="examples/jhon_rod/output_modelled/reconstruction.gif" width="62%" alt="jhon_rod, modelled mode">
+  <img src="examples/jhon_rod/output_series/reconstruction.gif" width="48%" alt="jhon_rod, structures mode, series">
+  <img src="examples/jhon_rod/output_modelled/reconstruction.gif" width="48%" alt="jhon_rod, modelled mode">
 </p>
-<p align="center"><em>The same drawing around GW170817 (public GWOSC data). Left: structures mode. Right: modelled mode.</em></p>
+<p align="center"><em>The same drawing in one hour of data around GW170817 (public GWOSC data). Left: structures mode, method series
+(no signal model). Right: modelled mode (matched filter).</em></p>
 
-**Contents:** [Quick start](#quick-start) · [Structures mode](#structures-mode) · [Modelled mode](#modelled-mode) ·
+**Contents:** [Quick start](#quick-start) · [Structures mode](#structures-mode) ([series](#method-series-a-whole-span-piece-by-piece), [chunk](#method-chunk-one-window-every-pixel-moved)) · [Modelled mode](#modelled-mode) ·
 [Data and networks](#data-and-networks)
 
 ## Quick start
@@ -75,12 +76,82 @@ Every output is written by default. Switch some off in the YAML, with `outputs: 
 GWarhol modelled examples/jhon_rod/config_modelled.yaml --skip growth --skip sound
 ```
 
-The names are in the Outputs table of each mode ([structures](#outputs), [modelled](#outputs-1)) and in `--help`; an unknown name is
+The names are in the Outputs table of each mode ([structures, series](#method-series-a-whole-span-piece-by-piece), [structures, chunk](#outputs), [modelled](#outputs-1)) and in `--help`; an unknown name is
 refused. `run.json` is always written. Files left in `output_dir` by an earlier run are not deleted.
 
 ## Structures mode
 
-`mode: structures`. Every output pixel is a real Q-transform pixel, each used exactly once. The signal and the glitches are not
+`mode: structures`, with two methods chosen by `structures.method`:
+
+- `series`: a whole span of data (one hour in the examples) is searched for the image's lines, piece by piece, without a signal
+  model. It is the unmodelled counterpart of [modelled mode](#modelled-mode).
+- `chunk` (default): one window of 32 s is rebuilt, every pixel moved once.
+
+### Method series: a whole span, piece by piece
+
+
+`structures.method: series` (default `chunk`, [below](#method-chunk-one-window-every-pixel-moved)) searches a whole span of data instead of rebuilding one window, with
+no signal model: the image's contours (U²-Net + DexiNed for photos, the skeleton of the strokes for drawings) are cut into 8 px pieces
+as in modelled mode; the spectrogram of each detector's span (Q = 8) goes through the Sato ridge filter, and each piece takes the
+place where the ridges follow its track best (time free, no rotation), the most alike of its best candidates; a stretch of data serves
+one piece only. The image is the mosaic of the spectrograms at these triggers, as in modelled mode, and the same recipe at random
+times (`control.png`) gives no figure. Example `examples/jhon_rod/config_series.yaml` (one hour around GW170817, H1 L1 V1, about 40 s):
+
+```yaml
+transform:
+  q: auto                      # tiles of the shown spectrograms adapted to each piece | a number
+  frange: [35, 300]
+  pixels: 128
+rearrange:
+  mode: structures
+  structures:
+    method: series             # chunk | series
+  series:                      # defaults shown (gwarhol/config.py SERIES)
+    dt: 0.03125                # s per pixel: the image spans 4 s
+    piece_px: 8
+    shifts_px: [0]             # frequency shifts tried for a piece
+    followup: 50               # best candidates per piece compared in the spectrogram
+    blend_px: 2.5
+    gamma: 1.5
+    growth_steps: 6
+```
+
+Outputs: `output`, `output_all`, `control`, `target`, `channels`, `summary`, `reconstruction` (gif: each trigger's spectrogram, the
+piece boxed, and the mosaic growing), `growth` (gif: the same search on more and more data), `pieces` (every piece: the data taken
+for it, framed in its detector's colour, and its track coloured by frequency); `run.json` lists every trigger (detector, GPS, ridge z,
+likeness).
+
+#### Series against modelled
+
+The same images and the same hour around GW170817 (H1, L1, V1), with the same contour pieces: only the search differs (Sato ridges
+against PyCBC matched filter). Likeness is the mean correlation of the data with each piece's track; score is the correlation of the
+image with the contours. Random times is the same recipe at random times (the noise level).
+
+| Example | Method | Pieces (H1, L1, V1) | Likeness (random times) | Score (random times) | Run time |
+|---|---|---|---|---|---|
+| jhon_rod | series | 71 (12, 4, 55) | 0.72 (-0.02) | 0.674 (-0.011) | 35 s |
+| jhon_rod | modelled | 71 (13, 21, 37) | 0.75 (0.01) | 0.728 (0.035) | 40 s |
+| lying_figure_red | series | 68 (1, 1, 66) | 0.35 (0.01) | 0.403 (0.063) | 37 s |
+| lying_figure_red | modelled | 68 (21, 16, 31) | 0.73 (-0.09) | 0.634 (-0.027) | 41 s |
+
+<p align="center">
+  <img src="examples/jhon_rod/output_series/output_all.png" width="24%" alt="jhon_rod, series">
+  <img src="examples/jhon_rod/output_modelled/output_all.png" width="24%" alt="jhon_rod, modelled">
+  <img src="examples/lying_figure_red/output_series/output_all.png" width="24%" alt="lying figure, series">
+  <img src="examples/lying_figure_red/output_modelled/output_all.png" width="24%" alt="lying figure, modelled">
+</p>
+<p align="center"><em>All detectors summed. From left: jhon_rod series, jhon_rod modelled, lying figure series, lying figure modelled.</em></p>
+
+On the drawing the two searches are close. On the lying figure the series method is much weaker: its pieces are long, almost
+horizontal lines, and V1's spectrogram is full of such ridges (its spectral lines are not masked), so V1 takes 66 of the 68 pieces
+and the result is mostly lines at constant frequency. The matched filter whitens the data first and does not have this bias.
+
+![jhon_rod series summary](examples/jhon_rod/output_series/summary.png)
+![jhon_rod series pieces](examples/jhon_rod/output_series/pieces.png)
+
+### Method chunk: one window, every pixel moved
+
+`structures.method: chunk`, the default. Every output pixel is a real Q-transform pixel, each used exactly once. The signal and the glitches are not
 scattered: they are kept whole and bent along the lines of the image.
 
 <p align="center">
@@ -90,7 +161,7 @@ scattered: they are kept whole and bent along the lines of the image.
 <p align="center"><em>The 32 s around GW170817 (H1, L1, Virgo; public GWOSC data). The chirp and the L1 glitch fly whole into the
 drawing; every other pixel is the detectors' noise.</em></p>
 
-### How it works
+#### How it works
 
 1. **Q-transforms.** The strain of each detector around the event is whitened and Q-transformed (gwpy; Chatterji et al. 2004), on a
    log frequency axis, 128 × 128 pixels of 0.25 s. Each detector's colours are equalised (replaced by their rank), so every channel
@@ -106,7 +177,7 @@ drawing; every other pixel is the detectors' noise.</em></p>
    colour cost, as [obamify](https://github.com/Spu7Nix/obamify), Spu7Nix, MIT).
 5. **Animation.** Noise and structures fly together from the Q-transform to the image, each structure whole, on a curved path.
 
-### Examples
+#### Examples
 
 All around GW170817: the chirp in H1 and L1, the loud L1 glitch 1.1 s before the merger, Virgo mostly noise.
 
@@ -125,7 +196,7 @@ the image's sides, its outline gives two curves: the chirp follows the top of th
 
 ![lying_figure_red summary](examples/lying_figure_red/output_structures/summary.png)
 
-#### Without structures
+##### Without structures
 
 Two simpler modes are kept for comparison: `per_channel`, the plain obamify-style rearrangement (every pixel moved on its own, below),
 and `joint` (each pixel moves as an (H1, L1, V1) triple).
@@ -135,7 +206,7 @@ and `joint` (each pixel moves as an (H1, L1, V1) triple).
   <img src="examples/lying_figure_red/output/anim_lambda0.001.gif" width="45%" alt="lying figure, per_channel">
 </p>
 
-### Options
+#### Options
 
 `window` must span `pixels` × 0.25 s (32 s for 128 pixels); with `source: interval`, the best 32 s window of the interval is used.
 
@@ -170,7 +241,7 @@ rearrange:
 `contours: ml` also works on drawings (`examples/jhon_rod/config_deform_ml.yaml`: U²-Net fills the figure, the chirp follows its
 outline).
 
-### Outputs
+#### Outputs
 
 | Name | File | What it shows |
 |---|---|---|
@@ -184,7 +255,7 @@ outline).
 
 The first four are written once per `lambda` (the `*`).
 
-### Run time
+#### Run time
 
 One 128 × 128 image, one GPU for DexiNed, 3 CPU processes for the three channels:
 
@@ -196,7 +267,7 @@ One 128 × 128 image, one GPU for DexiNed, 3 CPU processes for the three channel
 | `mode: per_channel`, `lambda: [0.001]` | about 1 min |
 | `mode: structures`, `lambda > 0` | over 20 min per channel (not usable) |
 
-### Einstein Telescope mock data
+#### Einstein Telescope mock data
 
 `examples/et_mdc/config.yaml` rebuilds jhon_rod from the ET triangle (ET1 -> R, ET2 -> G, ET3 -> B) of an ET mock data
 challenge (one simulated day made with gwmock, each component in its own files; not in the repo). A `data.mdc` block replaces the

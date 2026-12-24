@@ -31,3 +31,8 @@ local/*
 
 # pip install -e .
 *.egg-info/
+examples/*/output_series*/run.log
+examples/*/output_modelled*/run.log
+examples/dark_souls_meme/
+examples/portrait_5_burst/
+examples/portrait_6_burst/
