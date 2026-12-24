@@ -1,0 +1,107 @@
+# Method series
+
+With `structures.method: series`, a whole span of data is searched for the image's lines, piece by piece, **without a signal model**. It is
+the unmodelled counterpart of the [modelled mode](../modelled/index.md): the result is the data's best match to the image, on real noise.
+
+```bash
+GWarhol structure examples/jhon_rod/config_series.yaml
+```
+
+![jhon_rod: target, pieces by detector, image, all detectors, control](../examples/jhon_rod/output_series/summary.png)
+
+*From left to right: the target; the pieces, in the colour of the detector they were found in; the image; the detectors summed; the same
+recipe at random times.*
+
+## How it works
+
+1. **Pieces.** The image is reduced to its lines (U²-Net and DexiNed for photos, the middle of the strokes for drawings), cut into short
+   overlapping pieces as in modelled mode.
+2. **Ridges.** The spectrogram of each detector's whole span, at Q = 8, goes through a Sato ridge filter.
+3. **Search.** Each piece is placed at the times where the ridges follow its track best. It is not rotated. The `followup` best places are
+   compared with the piece in the spectrogram, and the most alike is kept. A stretch of data serves one piece only.
+4. **Image.** A mosaic of the spectrograms at these places, as in modelled mode. The same recipe at random times (`control.png`) gives no
+   figure.
+
+## Options
+
+```yaml
+--8<-- "examples/jhon_rod/config_series.yaml"
+```
+
+The data searched can have any length. Stretches shorter than 192 s are skipped. `transform` takes `q` (`auto` by default, or a number),
+`frange` and `pixels`, as in [modelled mode](../modelled/options.md#transform). The mock data (`data.mdc`) are not accepted.
+
+The other options go under `rearrange.series`, not under `rearrange.structures`. All are optional, and an unknown name is refused.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `dt` | `0.03125` | seconds per pixel. The image spans `pixels` × `dt`, 4 s by default |
+| `piece_px` | `8` | length of a piece, in pixels |
+| `max_duration` | `1.0` | longest piece allowed, in seconds. A longer one stops the run |
+| `contours` | `auto` | `ml` (networks), `strokes` (middle of the strokes) or `auto` (`ml` for photos, `strokes` for drawings) |
+| `max_curves` | `60` | most lines kept, strongest first |
+| `min_curve` | `5` | shortest line kept, in pixels |
+| `edge_level` | `0.5` | `ml` only: edge probability of a line. Lower gives more detail |
+| `separation` | `2.0` | `ml` only: least distance between two lines, in pixels |
+| `subject_only` | `true` | `ml` only: drop the lines outside the main subject |
+| `shifts_px` | `[0]` | frequency shifts tried for a piece, in pixels |
+| `tile_stretch` | `3.0` | with `q: auto`, how much the time-frequency tiles may be drawn out along a piece |
+| `followup` | `50` | best places per piece compared in the spectrogram |
+| `blend_px` | `2.5` | width of the mosaic's seams, in pixels |
+| `gamma` | `1.5` | tone curve. Above 1, the noise is darker |
+| `growth_steps` | `6` | images of `growth.gif`, each from twice the data of the one before; 1 for none |
+
+## Outputs
+
+| Name | What it shows |
+|---|---|
+| `output`, `output_all`, `channels` | the image: detectors in colour, summed, one by one |
+| `target` | the input image as used |
+| `control`, `summary` | the same recipe at random times; everything side by side |
+| `reconstruction` (GIF) | the image built trigger by trigger, the current piece boxed |
+| `growth` (GIF) | the same search on more and more data |
+| `pieces` | every piece: the data taken for it, framed in the colour of its detector, and its track coloured by frequency |
+| always | `run.json`: `score`, `likeness` and `growth` as in [modelled mode](../modelled/outputs.md#runjson), and every trigger with its detector, GPS time and ridge significance `z` |
+
+<div class="side" markdown>
+<figure markdown>
+![reconstruction](../examples/jhon_rod/output_series/reconstruction.gif){ loading=lazy }
+<figcaption>reconstruction</figcaption>
+</figure>
+<figure markdown>
+![growth](../examples/jhon_rod/output_series/growth.gif){ loading=lazy }
+<figcaption>growth: from 2 min to 1 h of data</figcaption>
+</figure>
+</div>
+
+??? example "All the pieces of jhon_rod"
+
+    ![pieces](../examples/jhon_rod/output_series/pieces.png){ loading=lazy }
+
+## Series or modelled?
+
+The same images, the same hour around GW170817 and the same pieces: only the search differs, Sato ridges against a matched filter. In
+brackets, the same recipe at random times.
+
+| Example | Search | Pieces from H1, L1, V1 | Likeness | Score | Run time |
+|---|---|---|---|---|---|
+| jhon_rod | series | 12, 4, 55 | 0.72 (-0.02) | 0.67 (-0.01) | 35 s |
+| jhon_rod | modelled | 13, 21, 37 | 0.75 (0.01) | 0.73 (0.04) | 40 s |
+| lying_figure_red | series | 1, 1, 66 | 0.35 (0.01) | 0.40 (0.06) | 37 s |
+| lying_figure_red | modelled | 21, 16, 31 | 0.73 (-0.09) | 0.63 (-0.03) | 41 s |
+
+*Likeness: median correlation of the data with each piece. Score: correlation of the image with its contours.*
+
+<div class="side" markdown>
+<figure markdown>
+![lying_figure_red, series](../examples/lying_figure_red/output_series/output_all.png){ .pixels loading=lazy }
+<figcaption>lying_figure_red, series</figcaption>
+</figure>
+<figure markdown>
+![lying_figure_red, modelled](../examples/lying_figure_red/output_modelled/output_all.png){ .pixels loading=lazy }
+<figcaption>lying_figure_red, modelled</figcaption>
+</figure>
+</div>
+
+On the drawing the two are close. On the lying figure `series` is much weaker: the pieces are long, almost horizontal lines, and Virgo's
+spectrogram is full of such ridges, its spectral lines. Prefer the modelled mode for pictures made of horizontal lines.

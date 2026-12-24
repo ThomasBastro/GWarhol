@@ -85,6 +85,13 @@ Modelled mode details that are easy to break:
 
 To add a check, define a `check_<name>` function in `gwarhol/checks.py`; it is found by name.
 
+## Documentation site
+
+`mkdocs.yml` and `documentation/` (not `docs/`, which is git-ignored). `pip install -e ".[docs]"`, then `zensical build --strict` must pass.
+Pages show the tracked files of `examples/` through links in `documentation/examples/`, one per figure (never link a whole folder: it
+can hold local portraits). The tables of options and outputs are written by
+hand: a new option or output goes there as well as in the README.
+
 ## What stays local
 
 `.gitignore` keeps photos of people, images of unknown origin, `results/`, `data/`, `archive/` and `docs/` out of the repo; `archive/` and `data/` can hold LIGO-internal O3 data. Only the `jhon_rod` and `lying_figure_red` examples are shared. The `configs/gw170817_portrait*.yaml` files point to an ignored image (`images/portrait_test.png`), so they fail on a clone without it.
