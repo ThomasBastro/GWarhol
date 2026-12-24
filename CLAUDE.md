@@ -87,7 +87,8 @@ To add a check, define a `check_<name>` function in `gwarhol/checks.py`; it is f
 
 ## Documentation site
 
-`mkdocs.yml` and `documentation/` (not `docs/`, which is git-ignored). `pip install -e ".[docs]"`, then `zensical build --strict` must pass.
+`mkdocs.yml` and `documentation/` (not `docs/`, which is git-ignored). `pip install -e ".[docs]"`, then `zensical build --strict` must pass. `.github/workflows/docs.yml` runs it on
+every pull request and publishes the site to GitHub Pages from `main`.
 Pages show the tracked files of `examples/` through links in `documentation/examples/`, one per figure (never link a whole folder: it
 can hold local portraits). The tables of options and outputs are written by
 hand: a new option or output goes there as well as in the README.

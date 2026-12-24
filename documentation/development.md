@@ -60,6 +60,9 @@ and it is rebuilt when a page changes. Before you commit, build it as strictly a
 zensical build --strict
 ```
 
+GitHub runs the same build on every pull request, and publishes the site at
+<https://thomasbastro.github.io/GWarhol/> on every push to `main` (`.github/workflows/docs.yml`).
+
 - The pages are in `documentation/`, not in `docs/`, which git ignores.
 - Figures are not copied: `documentation/examples/` holds one symbolic link per figure shown. To show a new one, from the root of the
   repository:
