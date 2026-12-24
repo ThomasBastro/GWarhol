@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-GWarhol rebuilds an input image from the pixels of gravitational-wave Q-transforms, one detector per colour channel (H1 → R, L1 → G, V1 → B). Each output channel is an exact permutation of that detector's Q-transform pixels. README.md documents the YAML options and the output files.
+GWarhol rebuilds an input image from the pixels of gravitational-wave Q-transforms, one detector per colour channel (H1 → R, L1 → G, V1 → B). Each output channel is an exact permutation of that detector's Q-transform pixels. The documentation site (`documentation/`, published from `main`) documents the YAML options and the output files; README.md is only a short introduction.
 
 **The method in use is structures mode** (`rearrange.mode: structures`, `gwarhol/structures.py`): the chirp and the glitches are kept
 whole and moved as blocks (one rotation, translation and scale >= 1 for all channels), the `deform` largest ones bent along the
@@ -91,7 +91,7 @@ To add a check, define a `check_<name>` function in `gwarhol/checks.py`; it is f
 every pull request and publishes the site to GitHub Pages from `main`.
 Pages show the tracked files of `examples/` through links in `documentation/examples/`, one per figure (never link a whole folder: it
 can hold local portraits). The tables of options and outputs are written by
-hand: a new option or output goes there as well as in the README.
+hand: a new option or output goes there.
 
 ## What stays local
 
