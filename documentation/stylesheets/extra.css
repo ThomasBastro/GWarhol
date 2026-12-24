@@ -1,0 +1,14 @@
+/* Colours of the logo's tiles */
+:root { --gw-pink: #ff2e88; --gw-blue: #00c2ff; --gw-yellow: #ffe600; }
+[data-md-color-accent="pink"] { --md-accent-fg-color: var(--gw-pink); --md-accent-fg-color--transparent: #ff2e881a; }
+[data-md-color-scheme="slate"][data-md-color-primary] { --md-typeset-a-color: var(--gw-blue); }
+[data-md-color-scheme="default"][data-md-color-primary] { --md-typeset-a-color: #c2185b; }
+.md-tabs { border-bottom: 3px solid; border-image: linear-gradient(90deg, var(--gw-pink), var(--gw-blue), var(--gw-yellow)) 1; }
+
+/* Pixel art stays sharp when resized; matplotlib figures keep the default smoothing */
+.md-typeset img.pixels { image-rendering: pixelated; }
+.md-typeset figure { max-width: 100%; }
+.md-typeset figure img { border-radius: .2rem; }
+.md-typeset .side { display: flex; flex-wrap: wrap; gap: .8rem; justify-content: center; align-items: flex-start; }
+.md-typeset .side > figure { flex: 1 1 12rem; margin: .5em 0; }
+.md-typeset audio { width: 24rem; max-width: 100%; }

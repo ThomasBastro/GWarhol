@@ -10,6 +10,10 @@ readme = "README.md"
 requires-python = ">=3.10"
 dynamic = ["dependencies"]
 
+# The documentation site (mkdocs.yml): pip install -e ".[docs]"
+[project.optional-dependencies]
+docs = ["zensical>=0.1.8,<0.2", "mkdocstrings-python>=2.0"]
+
 [project.scripts]
 GWarhol = "gwarhol._cli:app"
 

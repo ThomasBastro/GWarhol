@@ -26,6 +26,9 @@ examples/*/output_modelled*/
 !examples/jhon_rod/output_modelled/
 examples/*/output*/search/
 examples/*/output*/dry_run/
+# Documentation site, built by zensical from documentation/
+site/
+.cache/
 # local stuff stays local
 local/*
 

@@ -19,6 +19,8 @@ to three detectors, one per colour channel: **H1 → red, L1 → green, V1 → b
 <p align="center"><em>The same drawing in one hour of data around GW170817 (public GWOSC data). Left: structures mode, method series
 (no signal model). Right: modelled mode (matched filter).</em></p>
 
+**Documentation:** <https://thomasbastro.github.io/GWarhol/>, made from `documentation/`; to read it as a site, `pip install -e ".[docs]"` then `zensical serve`.
+
 **Contents:** [Quick start](#quick-start) · [Structures mode](#structures-mode) ([series](#method-series-a-whole-span-piece-by-piece), [chunk](#method-chunk-one-window-every-pixel-moved)) · [Modelled mode](#modelled-mode) ·
 [Data and networks](#data-and-networks)
 
