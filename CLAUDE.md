@@ -14,6 +14,13 @@ sorted into the free places (`lambda: [0]`). The reference config is
 image's contours are the templates of a `pycbc_inspiral` search and the output is a mosaic of the spectrograms at the best triggers.
 Reference config `examples/jhon_rod/config_modelled.yaml`; options `MODELLED` in `gwarhol/config.py`.
 
+**Burst mode** (`rearrange.mode: burst`, `gwarhol/burst.py`) is a third path: the candidate tracks of fays's latest GWpyxel/ALBUS
+chirplet search (`/srv/GWpyxel2`, imported read only through `sys.path`, never edited) on the O4 GWOSC zero-lag roster windows become
+tiles of a mosaic. The search needs a CUDA GPU: check `nvidia-smi` first and do not compete with fays's jobs without the user's go.
+Reference config `examples/jhon_rod/config_burst.yaml`; options `BURST` in `gwarhol/config.py`; `output_dir/search/` caches the search.
+`detectors: [H1, L1, V1]` adds V1 (GWOSC, searched as a pair of itself, no line mask); `cmap` combines the detectors into one
+colour map. GWpyxel's two-detector assumptions are worked around in `burst.search` and `burst.conditioned_v1`, never in its checkout.
+
 ## Commands
 
 Run everything from the repo root: image paths in the configs and checks are relative to it. On this Mac use the dedicated env `~/anaconda3/envs/gwarhol/bin/python` (everything in `requirements.txt`, PyCBC included) (the `~/venvs/memwb` path in the docstrings belongs to another machine).
@@ -22,6 +29,7 @@ Run everything from the repo root: image paths in the configs and checks are rel
 pip install -e .                                          # installs the GWarhol command (`python -m gwarhol` is the same)
 GWarhol structure examples/jhon_rod/config_deform.yaml    # structures mode (in use; also per_channel, joint), writes to output_dir
 GWarhol modelled examples/jhon_rod/config_modelled.yaml   # modelled mode; --skip <output> to leave an output out
+GWarhol burst examples/jhon_rod/config_burst.yaml         # burst mode (GPU for the search)
 python -m gwarhol.checks                                  # all self-checks (no pytest, no linter)
 python -m gwarhol.checks joint exif                       # only check_joint and check_exif
 ```

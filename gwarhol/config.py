@@ -25,28 +25,55 @@ MODELLED = {"dt": 0.03125, "piece_px": 8, "max_duration": 1.0, "contours": "auto
             "tile_stretch": 3.0, "followup": 50, "blend_px": 2.5, "gamma": 1.5, "growth_steps": 6}
 
 
+# Burst mode defaults (gwarhol/burst.py). gwpyxel: the GWpyxel checkout whose chirplet search proposes the candidates (read only);
+# manifest: its rebundled frames; roster: its zero-lag windows and whitening references; grid: tiles per side of the mosaic; match_px:
+# tile size (px) when the image and the candidates are compared; render_px: tile size in output.png; grout_px: joints between tiles;
+# cmap: a matplotlib colour map (inferno...) showing the detectors' combined power, the image matched on its luminance; None: H1 R, L1 G, V1 B.
+BURST = {"gwpyxel": "/srv/GWpyxel2", "manifest": "/mnt/Storage/data/Frames/O4_GWOSC_4KHZ_rebundled/manifest.json",
+         "roster": "/srv/GWpyxel2/experiments/wb_o4_coincident_20261217/roster.csv", "grid": 32, "match_px": 8, "render_px": 24, "grout_px": 2,
+         "cmap": None}
+
+
 # Files a run can write, by command; all of them unless switched off (outputs: {name: false}, or --skip name). run.json always is.
 OUTPUTS = {"structure": ("output", "animation", "permutations", "channels", "source", "target", "summary"),
            "modelled": ("output", "output_all", "channels", "control", "target", "summary", "reconstruction", "growth", "quality", "templates",
-                        "bank", "match", "timeline", "fits", "chisq", "qq", "sound")}
+                        "bank", "match", "timeline", "fits", "chisq", "qq", "sound"),
+           "burst": ("output", "target", "summary", "assemble", "timelapse", "zoom")}
 
 
 def load_config(path, command=None):
-    """command: structure | modelled, refused if the config's mode is the other's; None: whichever the mode asks for."""
+    """command: structure | modelled | burst, refused if the config's mode is another's; None: whichever the mode asks for."""
     c = yaml.safe_load(open(path))
     if not isinstance(c, dict):
         raise ValueError("not a GWarhol config")
     r = c.setdefault("rearrange", {})
-    r["mode"] = r.get("mode", "modelled" if command == "modelled" else "per_channel")
-    if r["mode"] not in ("structures", "per_channel", "joint", "modelled"):
+    r["mode"] = r.get("mode", command if command in ("modelled", "burst") else "per_channel")
+    if r["mode"] not in ("structures", "per_channel", "joint", "modelled", "burst"):
         raise ValueError(f"unknown mode {r['mode']}")
-    needs = "modelled" if r["mode"] == "modelled" else "structure"
+    needs = r["mode"] if r["mode"] in ("modelled", "burst") else "structure"
     if command not in (None, needs):
         raise ValueError(f"its mode is {r['mode']}: run GWarhol {needs}")
     on = c.get("outputs") or {}
     if set(on) - set(OUTPUTS[needs]) or not all(isinstance(v, bool) for v in on.values()):
         raise ValueError(f"outputs takes true or false for: {', '.join(OUTPUTS[needs])}")
     c["outputs"] = {**dict.fromkeys(OUTPUTS[needs], True), **on}
+    if r["mode"] == "burst":                                          # no transform: the tiles are cut from GWpyxel's own data
+        r["burst"] = {**BURST, **r.get("burst", {})}
+        if set(r["burst"]) != set(BURST):
+            raise ValueError(f"unknown burst options: {sorted(set(r['burst']) - set(BURST))}")
+        cmap = r["burst"]["cmap"]
+        if cmap is not None:
+            from matplotlib import colormaps
+            if cmap not in colormaps:
+                raise ValueError(f"burst cmap {cmap!r}: not a matplotlib colour map (for example inferno), or leave it out for H1 R, L1 G, V1 B")
+        d = c["data"]
+        if d["detectors"] not in (["H1", "L1"], ["H1", "L1", "V1"]) or "mdc" in d:
+            raise ValueError("burst mode searches the H1-L1 windows of a roster: detectors: [H1, L1] or [H1, L1, V1], no data.mdc")
+        if d["source"] == "event":
+            d["event_gps"], d["window"] = float(d["event_gps"]), [float(x) for x in d["window"]]
+        else:
+            d["interval"] = [float(x) for x in d["interval"]]
+        return c
     d, t = c["data"], c["transform"]
     c["rearrange"]["lambda"] = [float(x) for x in c["rearrange"].get("lambda", [0])]
     t["emax"], t["frange"] = float(t.get("emax", 25)), [float(x) for x in t["frange"]]

@@ -1,0 +1,21 @@
+# Example jhon_rod, burst mode: a mosaic of the candidate tracks that the latest GWpyxel/ALBUS chirplet search proposes in one day
+# of public O4a H1-L1 data around GW230627_015337 (each tile: the spectrogram around one candidate, H1 red, L1 green).
+name: jhon_rod_burst
+input:
+  image: examples/jhon_rod/input.png
+  kind: drawing                # photo (colours kept, centre crop) | drawing (strokes made bright, padded)
+  fill: black                  # colour given to transparent pixels: white | black
+output_dir: examples/jhon_rod/output_burst
+data:
+  detectors: [H1, L1]          # the pairs GWpyxel searches
+  source: event                # event (event_gps + window) | interval ([gps0, gps1])
+  event_gps: 1371866035.8      # GW230627_015337 merger (GWTC-4.1), found by GWpyxel's O4 zero-lag run
+  event_name: GW230627_015337   # label of the event in the GIFs
+  window: [-43200, 43200]      # s around the event: one day
+rearrange:
+  mode: burst
+  burst:
+    grid: 32                   # tiles per side
+    match_px: 8                # px of a tile when compared with the image
+    render_px: 24              # px of a tile in output.png
+    grout_px: 2                # px of the joints

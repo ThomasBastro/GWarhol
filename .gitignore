@@ -17,6 +17,9 @@ examples/portrait_2/
 examples/poster_mirror/
 examples/portrait_3/
 examples/portrait_4_et/
+examples/portrait_6_burst/
+examples/dark_souls_meme/
+examples/portrait_5_burst/
 examples/jhon_rod/output_q16/
 examples/*/output/run.log
 examples/*/output_structures/run.log

@@ -1,0 +1,9 @@
+61 windows, 148352 candidates
+1024 tiles from 148352 candidates in 61 windows; H1 589, L1 435; tiles on the event: 14
+examples/jhon_rod/output_burst/anim_assemble.gif: 111 frames, 8.0 MB
+examples/jhon_rod/output_burst/anim_timelapse.gif: 137 frames, 7.5 MB
+examples/jhon_rod/output_burst/anim_zoom.gif: 181 frames, 13.1 MB
+
+real	2m44.938s
+user	8m37.177s
+sys	0m57.910s

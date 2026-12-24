@@ -744,6 +744,122 @@ def check_modelled_config():
     raise AssertionError("misspelt option accepted")
 
 
+def check_burst_patch():
+    """A rising line in the power maps comes out of patch() on the patch diagonal: bright along it, dark away from it."""
+    from gwarhol.burst import patch
+    fs, w = 4096, 0.25
+    nf, nt = int(w * fs) // 2 + 1, 4000
+    P = np.ones((nf, nt), np.float32)
+    t = (np.arange(nt) * w / 4 + w / 2)                               # frame centres (s), hop w / 4
+    f = 100 + 20 * (t - 10)                                           # 100 Hz at 10 s, +20 Hz/s
+    ok = (t > 9) & (t < 11)
+    P[np.round(f[ok] / (1 / w)).astype(int), np.flatnonzero(ok)] = 100
+    maps = [(P, 1 / w, w / 4, w)]
+    row = np.array([10.0, 2.0, 100.0, 20.0, 0, 0, 0, 1.0])           # mid 10 s, span 2 s, f(u) = 100 + 20 u
+    x = patch([maps, maps], row, 8)
+    assert x.shape == (2, 8, 8), x.shape
+    d = np.diag(x[0])[1:-1]
+    assert d.min() > 5 * np.median(x[0]) and x[0][0, -1] < 2 and x[0][-1, 0] < 2, x[0].round(1)
+
+
+def check_burst_match():
+    """Every tile gets a different candidate, the nearest still free, the loosest fits last."""
+    from gwarhol.burst import match
+    tiles = np.array([[0.0], [0.1], [5.0]])
+    cands = np.array([[0.0], [0.05], [4.0], [9.0]])
+    assert list(match(tiles, cands, 2)) == [0, 1, 2], match(tiles, cands, 2)
+    assert list(match([[0.02], [0.0]], cands[:2], 1)) == [1, 0]       # both want 0: the closer fit keeps it, the other falls back
+
+
+def check_burst_config():
+    """The burst example loads with its defaults, is refused by the other commands and refuses a misspelt option."""
+    from gwarhol.config import load_config
+    c = load_config("examples/jhon_rod/config_burst.yaml", "burst")
+    assert c["rearrange"]["burst"]["grid"] == 32 and c["outputs"]["output"] and c["data"]["window"] == [-43200.0, 43200.0]
+    p = os.path.join(TMP, "gwarhol_burst.yaml")
+    open(p, "w").write(open("examples/jhon_rod/config_burst.yaml").read().replace("grid:", "grids:"))
+    for path, command in ((p, None), ("examples/jhon_rod/config_burst.yaml", "modelled"), ("examples/jhon_rod/config_burst.yaml", "structure")):
+        try:
+            load_config(path, command)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {path} {command}")
+
+
+def check_burst_tile_time():
+    """A candidate's GPS time is exact (the bank is float32: at 1.4e9 s float32 steps are 128 s), only it touches the event, and its
+    family and day rank are reported; tiles use the detectors' channels only (H1 red, L1 green, no V1: blue empty)."""
+    from gwarhol.burst import colours, describe, family
+    row = np.array([703.8, 0.25, 80.0, 20.0, 0, 0, 0, 30.0], np.float32)
+    x = describe((1444, "L1", 1371865332.0, row, 0), [3, 4], 1371866035.8, 0.5, 7, 512)
+    assert abs(x["gps"] - 1371866035.8) < 1e-3 and x["event"] and x["detector"] == "L1", x
+    assert x["family"] == "burst" and x["rank"] == 7 and x["of"] == 512, x
+    assert not describe((1444, "L1", 1371865332.0, row, 0), [3, 4], 1371866035.8 + 52, 0.5, 7, 512)["event"]
+    assert [family(i) for i in (0, 255, 256, 1151, 1152, 1215)] == [0, 0, 1, 7, 8, 8]
+    c = colours(np.full((2, 2, 2), 1e3))
+    assert c.shape == (3, 2, 2) and c[0].min() == c[1].min() == 1 and c[2].max() == 0, c
+
+def check_burst_three_sites():
+    """With V1, every window gives the candidates of the three detectors, each tile shows them in R, G, B (V1 loud alone = blue) and
+    a V1 candidate is reported as V1."""
+    from gwarhol.burst import EDGES, _descriptors, colours, describe
+    c = colours(np.array([1.0, 1.0, 1e3]).reshape(3, 1, 1))
+    assert c[2].min() == 1 and c[0].max() == c[1].max() == 0, c
+    rng = np.random.default_rng(0)
+    bank = np.tile(np.array([500.0, 2.0, 100.0, 20.0, 0, 0, 0, 1.0], np.float32), (3, int(EDGES[-1]), 1))
+    path = os.path.join(TMP, "7.npz")
+    np.savez(path, bank=bank, x=rng.normal(size=(3, 1000 * 4096)).astype(np.float16), start=1187000000.0, sites=["H1", "L1", "V1"])
+    d, meta = _descriptors((path, 4, None))
+    assert d.shape == (3 * EDGES[-1], 3 * 16) and [m[1] for m in meta[::EDGES[-1]]] == ["H1", "L1", "V1"], (d.shape, meta[::EDGES[-1]])
+    assert describe(meta[-1], [0, 0], None, 0.0, 1, 1)["detector"] == "V1"
+
+
+def check_burst_v1_windows():
+    """A window is kept only if V1 has data over its whole block and over a reference block (L1's, else H1's)."""
+    import pandas as pd
+    from gwarhol.burst import with_v1
+    rows = pd.DataFrame({"job": [1, 2, 3, 4], "H1": [100, 4500, 200, 300], "L1": [100, 4500, 200, 300],
+                         "refH": [3000, 3000, 3000, 7000], "refL": [2000, 2000, 6000, 8000]})
+    r = with_v1(rows, [(0, 5000)])
+    assert list(r.job) == [1, 3] and list(r.refV) == [2000, 3000], r
+
+
+def check_burst_config_v1():
+    """Burst mode takes H1, L1 and optionally V1, nothing else."""
+    from gwarhol.config import load_config
+    p = os.path.join(TMP, "gwarhol_burst_v1.yaml")
+    text = open("examples/jhon_rod/config_burst.yaml").read()
+    for dets, ok in (("[H1, L1, V1]", True), ("[H1, V1]", False)):
+        open(p, "w").write(text.replace("detectors: [H1, L1]", f"detectors: {dets}"))
+        try:
+            assert load_config(p, "burst")["data"]["detectors"] == ["H1", "L1", "V1"] and ok, dets
+        except ValueError:
+            assert not ok, dets
+
+
+def check_burst_cmap():
+    """cmap: the detectors' powers are combined (mean) into one level shown in the colour map, and the image is matched on its
+    luminance: descriptors of one value per pixel. A colour map matplotlib does not know is refused."""
+    from matplotlib import colormaps
+    from gwarhol.burst import EDGES, _descriptors, colours, level
+    from gwarhol.config import load_config
+    p = np.array([30.0, 1.0, 1.0]).reshape(3, 1, 1)                  # mean 32 / 3: below full brightness (25)
+    assert np.allclose(level(p), np.log(32 / 3) / np.log(25)), level(p)
+    assert np.allclose(colours(p, "inferno")[:, 0, 0], colormaps["inferno"](float(level(p)[0, 0]))[:3])
+    path = os.path.join(TMP, "8.npz")
+    bank = np.tile(np.array([500.0, 2.0, 100.0, 20.0, 0, 0, 0, 1.0], np.float32), (3, int(EDGES[-1]), 1))
+    np.savez(path, bank=bank, x=np.random.default_rng(0).normal(size=(3, 1000 * 4096)).astype(np.float16), start=0.0, sites=["H1", "L1", "V1"])
+    assert _descriptors((path, 4, "inferno"))[0].shape == (3 * EDGES[-1], 16)
+    y = os.path.join(TMP, "gwarhol_burst_cmap.yaml")
+    text = open("examples/jhon_rod/config_burst.yaml").read()
+    for cmap, ok in (("inferno", True), ("nope", False)):
+        open(y, "w").write(text.replace("    grid:", f"    cmap: {cmap}\n    grid:"))
+        try:
+            assert load_config(y, "burst")["rearrange"]["burst"]["cmap"] == "inferno" and ok, cmap
+        except ValueError:
+            assert not ok, cmap
+
+
 if __name__ == "__main__":
     names = sys.argv[1:] or [k[6:] for k in list(globals()) if k.startswith("check_")]
     for n in names:

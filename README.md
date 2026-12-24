@@ -3,14 +3,14 @@
 # GWarhol
 
 Pop-art pictures made of gravitational-wave data. GWarhol rebuilds an input image (a photo or a drawing) from the Q-transforms of up
-to three detectors, one per colour channel: **H1 → red, L1 → green, V1 → blue**. It does so in two ways:
+to three detectors, one per colour channel: **H1 → red, L1 → green, V1 → blue**. It does so in three ways:
 
-| | [Structures mode](#structures-mode) | [Modelled mode](#modelled-mode) |
-|---|---|---|
-| Idea | the pixels of the Q-transforms are **moved** to form the image | the image is **searched for** in the data, as a CBC signal is |
-| Method | unmodelled: chirp and glitches found, kept whole and bent along the image's lines, noise sorted around them | matched filter: the image's lines are the templates of a `pycbc_inspiral` search |
-| Data | 32 s around an event | any length, one hour in the example |
-| Result | close to the image, every pixel used exactly once | the data's best match to the image, on real noise |
+| | [Structures mode](#structures-mode) | [Modelled mode](#modelled-mode) | [Burst mode](#burst-mode) |
+|---|---|---|---|
+| Idea | the pixels of the Q-transforms are **moved** to form the image | the image is **searched for** in the data, as a CBC signal is | the image is **tiled** with the candidates of a burst search |
+| Method | unmodelled: chirp and glitches found, kept whole and bent along the image's lines, noise sorted around them | matched filter: the image's lines are the templates of a `pycbc_inspiral` search | unmodelled: every candidate track of GWpyxel/ALBUS gives a tile, each part of the image gets the closest one |
+| Data | 32 s around an event | any length, one hour in the example | whole 1,000 s H1–L1 windows, one day in the example |
+| Result | close to the image, every pixel used exactly once | the data's best match to the image, on real noise | a mosaic: the image from afar, real candidates up close |
 
 <p align="center">
   <img src="examples/jhon_rod/output_deform/anim_lambda0.gif" width="34%" alt="jhon_rod, structures mode">
@@ -18,7 +18,7 @@ to three detectors, one per colour channel: **H1 → red, L1 → green, V1 → b
 </p>
 <p align="center"><em>The same drawing around GW170817 (public GWOSC data). Left: structures mode. Right: modelled mode.</em></p>
 
-**Contents:** [Quick start](#quick-start) · [Structures mode](#structures-mode) · [Modelled mode](#modelled-mode) ·
+**Contents:** [Quick start](#quick-start) · [Structures mode](#structures-mode) · [Modelled mode](#modelled-mode) · [Burst mode](#burst-mode) ·
 [Data and networks](#data-and-networks)
 
 ## Quick start
@@ -35,6 +35,10 @@ GWarhol structure examples/jhon_rod/config_deform.yaml
 
 ```bash
 GWarhol modelled examples/jhon_rod/config_modelled.yaml
+```
+
+```bash
+GWarhol burst examples/jhon_rod/config_burst.yaml
 ```
 
 `GWarhol --help` and `GWarhol modelled --help` list the options; `python -m gwarhol` is the same command. Run it from the
@@ -310,6 +314,77 @@ The follow-up can keep a loud glitch with a poor chi-squared if its spectrogram 
 ### Run time
 
 One hour of three detectors takes about 1 min for jhon_rod (141 templates), 2 min for a photo (450 templates), once the strain is cached.
+
+## Burst mode
+
+`mode: burst`. The image is tiled with the candidates of an unmodelled burst search: every tile is a piece of real H1–L1 data around a
+track that the search proposed. Reference config: `examples/jhon_rod/config_burst.yaml`.
+
+<p align="center"><img src="examples/jhon_rod/output_burst/anim_assemble.gif" width="32%" alt="the day's tiles fly to their places">
+  <img src="examples/jhon_rod/output_burst/anim_timelapse.gif" width="32%" alt="each tile lights up at its time of day">
+  <img src="examples/jhon_rod/output_burst/anim_zoom.gif" width="32%" alt="zoom into the merger"></p>
+<p align="center"><em>One day of public O4a data around GW230627_015337: 1,024 tiles chosen among 148,352 candidates. Left: the
+tiles, in time order, fly to their places. Middle: each tile lights up at its time of day. Right: from the mosaic into one of the
+14 tiles that are the merger itself (0.05–0.4 s before it), then out to its chirp.</em></p>
+
+### How it works
+
+1. **Search.** The latest GWpyxel chirplet search (ALBUS, read from the `gwpyxel` checkout, not modified) runs on every 1,000 s window
+   of its O4 zero-lag roster inside the span, with the same guards and whitening references. For each detector it proposes about
+   1,200 candidate tracks (bursts, short and long chirplets, slow ridges): start, duration from 1/16 s to 320 s and a frequency law
+   f(t). This step needs a CUDA GPU (about 6 s per window); its results are kept in `output_dir/search/` and reused.
+2. **Tiles.** Each candidate gives a tile: the power of both detectors in the box around its track (10 % of the duration and 15 % of
+   the band on each side), taken from the spectrogram whose window fits the box (1/64 s to 4 s), H1 in red and L1 in green as in
+   the other modes: a track seen by both is yellow. Blue is V1 when `detectors: [H1, L1, V1]` (below), empty otherwise.
+   With `cmap`, the detectors' powers are combined instead (log of their mean) and shown in that colour map.
+3. **Mosaic.** The image is cut into `grid` x `grid` parts. Each part gets the tile closest to it (colour and shape; with `cmap`,
+   brightness and shape), every candidate at most once: the parts that fit best choose first. The tiles are drawn larger, with
+   joints between them.
+
+**With V1.** GWpyxel is written for the H1-L1 pair. With `detectors: [H1, L1, V1]`, only the roster windows where V1 has public data
+(over the window and over a reference block) are kept; V1 is downloaded from GWOSC (cached in `data/gwosc_cache`), conditioned with
+GWpyxel's own steps against its reference block and searched as a pair of itself (each detector's candidates come from its own data).
+GWpyxel has no line list for V1, so V1's spectral lines are not removed. Reference run: one day of O2 around GW170817 (65 windows,
+about 40 min to download V1 the first time, then about 10 min of GPU). `roster` is made by GWpyxel's planner when the file is
+missing (for example `data/burst/O2_plan/roster.csv` with the O2 manifest).
+
+### Options
+
+```yaml
+data:
+  detectors: [H1, L1]          # the pairs GWpyxel searches; [H1, L1, V1] adds Virgo (blue)
+  source: event                # event (event_gps + window) | interval ([gps0, gps1]): whole roster windows inside it
+  event_name: GW230627_015337   # optional: label of the event in the GIFs
+rearrange:
+  mode: burst
+  burst:                       # defaults shown
+    gwpyxel: /srv/GWpyxel2     # GWpyxel checkout of the search (read only)
+    manifest: /mnt/Storage/data/Frames/O4_GWOSC_4KHZ_rebundled/manifest.json
+    roster: /srv/GWpyxel2/experiments/wb_o4_coincident_20261217/roster.csv
+    grid: 32                   # tiles per side
+    match_px: 8                # px of a tile when compared with the image
+    render_px: 24              # px of a tile in output.png
+    grout_px: 2                # px of the joints
+    cmap: null                 # null: H1 R, L1 G, V1 B; a matplotlib colour map (inferno): detectors combined, image matched on brightness
+```
+
+### Outputs
+
+| Name | What it shows |
+|---|---|
+| `output` | the mosaic |
+| `target` | the input image as used |
+| `summary` | target, mosaic, and the time of every tile from the event |
+| `assemble` (gif) | the tiles, in time order (start of the day at the top left), fly to their places |
+| `timelapse` (gif) | a UTC clock runs over the span, each tile lights up at the time of its candidate, the event's tiles flash |
+| `zoom` (gif) | from the mosaic into the loudest short tile on `event_gps`, then out to 2 s of data around it (`data.event_name` labels it) |
+| always | `run.json`: the candidate of every tile: window, detector, GPS time, duration, band, `family` (burst, chirplet 6–96 s, medium, long, ridge), `score` (GWpyxel's proposal score, on one scale within a family only), `rank` among the `of` candidates of its family in the whole span (1 = loudest), `fit` to the image, and whether its time box contains the event |
+
+### Run time
+
+One day (61 windows) takes about 6 min for the search (GPU), then about 1.5 min for the mosaic and 1.5 min for the three GIFs;
+the search is reused by later runs. The search
+needs the GWpyxel checkout, its frames and a GPU, so this example does not run on a clone without them.
 
 ## Data and networks
 
