@@ -74,6 +74,8 @@ def load_config(path, command=None):
             r["series"] = {**SERIES, **r.get("series", {})}
             if set(r["series"]) != set(SERIES):
                 raise ValueError(f"unknown series options: {sorted(set(r['series']) - set(SERIES))}")
+            if r["series"]["contours"] not in ("auto", "ml", "strokes", "silhouette"):
+                raise ValueError(f"unknown contours {r['series']['contours']}: auto, ml, strokes or silhouette")
             if "mdc" in d:
                 raise ValueError("method series reads detector strain only (no data.mdc)")
             t["q"] = 0.0 if t.get("q", "auto") == "auto" else float(t["q"])  # 0: adapted to each piece

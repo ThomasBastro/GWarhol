@@ -19,13 +19,16 @@ CROP = 16               # px: half side of the data shown around a piece in piec
 
 
 def contours(cfg, tgt, s):
-    """Curves of the image as (points (row, col), closed): DexiNed + U^2-Net (background dropped), or the skeleton of the strokes."""
+    """Curves of the image as (points (row, col), closed): DexiNed + U^2-Net (background dropped), the borders between dark and light
+    (silhouette), or the skeleton of the strokes."""
     from skimage.morphology import skeletonize
-    from gwarhol.contours import chain, feature_curves
+    from gwarhol.contours import chain, feature_curves, silhouette_curves
     inp, n = cfg["input"], tgt.shape[1]
     how = {"auto": "ml" if inp["kind"] == "photo" else "strokes"}.get(s["contours"], s["contours"])
     if how == "ml":
         return feature_curves(inp["image"], inp["kind"], n, inp.get("fill", "white"), s, inp.get("crop"))
+    if how == "silhouette":
+        return silhouette_curves(inp["image"], inp["kind"], n, inp.get("fill", "white"), s, inp.get("crop"))
     return chain(skeletonize(tgt.mean(0) > 0.4), s["max_curves"], s["min_curve"])
 
 

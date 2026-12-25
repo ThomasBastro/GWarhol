@@ -39,3 +39,13 @@ examples/*/output_modelled*/run.log
 examples/dark_souls_meme/
 examples/portrait_5_burst/
 examples/portrait_6_burst/
+examples/israel_flag/
+examples/portrait_7/
+# examples/*/segments: the same searches over other hours, for documentation/comparison.md; only the figures shown there and run.json are kept
+examples/*/segments/*/*
+!examples/*/segments/*/output_all.png
+!examples/*/segments/*/run.json
+!examples/*/segments/*/channels.png
+!examples/*/segments/*/pieces.png
+!examples/*/segments/*/templates.png
+!examples/*/segments/*/timeline.png

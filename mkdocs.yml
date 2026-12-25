@@ -64,7 +64,9 @@ nav:
       - Dry runs: modelled/dry-runs.md
       - Outputs: modelled/outputs.md
       - Many images at once: modelled/batch.md
-  - Examples: gallery.md
+  - Examples:
+      - Gallery: gallery.md
+      - Series and modelled over three hours: comparison.md
   - Reference:
       - Command line: reference/cli.md
       - Common settings: reference/configuration.md

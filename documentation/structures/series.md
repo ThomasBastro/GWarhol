@@ -105,3 +105,4 @@ brackets, the same recipe at random times.
 
 On the drawing the two are close. On the lying figure `series` is much weaker: the pieces are long, almost horizontal lines, and Virgo's
 spectrogram is full of such ridges, its spectral lines. Prefer the modelled mode for pictures made of horizontal lines.
+[The same comparison over three hours of data](../comparison.md).

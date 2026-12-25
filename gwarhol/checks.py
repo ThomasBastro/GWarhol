@@ -862,13 +862,31 @@ def check_series_config():
     assert c["rearrange"]["series"]["piece_px"] == 8 and c["transform"]["q"] == 0.0 and c["data"]["window"] == [-1800.0, 1800.0], c
     p = os.path.join(TMP, "gwarhol_series.yaml")
     text = open("examples/jhon_rod/config_series.yaml").read()
-    for bad in (text.replace("method: series", "method: nope"), text.replace("piece_px:", "piece_pix:")):
+    for bad in (text.replace("method: series", "method: nope"), text.replace("piece_px:", "piece_pix:"),
+                text.replace("piece_px: 8", "piece_px: 8\n    contours: nope")):
         open(p, "w").write(bad)
         try:
             load_config(p, "structure")
         except ValueError:
             continue
         raise AssertionError("accepted a wrong series config")
+
+
+
+def check_series_silhouette():
+    """contours: silhouette gives method series the borders between dark and light, the curves of modelled mode."""
+    from PIL import Image
+    from gwarhol.contours import silhouette_curves
+    from gwarhol.image import load_target
+    from gwarhol.series import contours
+    im = np.full((100, 150), 255, np.uint8)
+    im[30:70, 50:100] = 0                                             # a dark square: one closed border
+    path = os.path.join(TMP, "gwarhol_square.png")
+    Image.fromarray(im).save(path)
+    s = {"contours": "silhouette", "max_curves": 60, "min_curve": 5, "separation": 2.0}
+    cfg = {"input": {"image": path, "kind": "drawing", "fill": "white"}}
+    got, want = contours(cfg, load_target(path, "drawing", 128, "white"), s), silhouette_curves(path, "drawing", 128, "white", s)
+    assert len(got) == len(want) == 1 and np.array_equal(got[0][0], want[0][0]) and got[0][1], (len(got), len(want))
 
 
 if __name__ == "__main__":
