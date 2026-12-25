@@ -1,13 +1,13 @@
-# Method series
+# Unmodelled mode
 
-With `structures.method: series`, a whole span of data is searched for the image's lines, piece by piece, **without a signal model**. It is
-the unmodelled counterpart of the [modelled mode](../modelled/index.md): the result is the data's best match to the image, on real noise.
+With `rearrange.mode: unmodelled`, a whole span of data is searched for the image's lines, piece by piece, **without a signal model**. It is
+the counterpart of the [modelled mode](modelled/index.md): the result is the data's best match to the image, on real noise.
 
 ```bash
-GWarhol structure examples/jhon_rod/config_series.yaml
+GWarhol unmodelled examples/jhon_rod/config_series.yaml
 ```
 
-![jhon_rod: target, pieces by detector, image, all detectors, control](../examples/jhon_rod/output_series/summary.png)
+![jhon_rod: target, pieces by detector, image, all detectors, control](examples/jhon_rod/output_series/summary.png)
 
 *From left to right: the target; the pieces, in the colour of the detector they were found in; the image; the detectors summed; the same
 recipe at random times.*
@@ -29,16 +29,16 @@ recipe at random times.*
 ```
 
 The data searched can have any length. Stretches shorter than 192 s are skipped. `transform` takes `q` (`auto` by default, or a number),
-`frange` and `pixels`, as in [modelled mode](../modelled/options.md#transform). The mock data (`data.mdc`) are not accepted.
+`frange` and `pixels`, as in [modelled mode](modelled/options.md#transform). The mock data (`data.mdc`) are not accepted.
 
-The other options go under `rearrange.series`, not under `rearrange.structures`. All are optional, and an unknown name is refused.
+The other options go under `rearrange.unmodelled`. All are optional, and an unknown name is refused.
 
 | Option | Default | Meaning |
 |---|---|---|
 | `dt` | `0.03125` | seconds per pixel. The image spans `pixels` × `dt`, 4 s by default |
 | `piece_px` | `8` | length of a piece, in pixels |
 | `max_duration` | `1.0` | longest piece allowed, in seconds. A longer one stops the run |
-| `contours` | `auto` | `ml` (networks), `strokes` (middle of the strokes) or `auto` (`ml` for photos, `strokes` for drawings) |
+| `contours` | `auto` | `ml` (networks), `strokes` (middle of the strokes), `silhouette` (borders between dark and light) or `auto` (`ml` for photos, `strokes` for drawings) |
 | `max_curves` | `60` | most lines kept, strongest first |
 | `min_curve` | `5` | shortest line kept, in pixels |
 | `edge_level` | `0.5` | `ml` only: edge probability of a line. Lower gives more detail |
@@ -61,48 +61,48 @@ The other options go under `rearrange.series`, not under `rearrange.structures`.
 | `reconstruction` (GIF) | the image built trigger by trigger, the current piece boxed |
 | `growth` (GIF) | the same search on more and more data |
 | `pieces` | every piece: the data taken for it, framed in the colour of its detector, and its track coloured by frequency |
-| always | `run.json`: `score`, `likeness` and `growth` as in [modelled mode](../modelled/outputs.md#runjson), and every trigger with its detector, GPS time and ridge significance `z` |
+| always | `run.json`: `score`, `likeness` and `growth` as in [modelled mode](modelled/outputs.md#runjson), and every trigger with its detector, GPS time and ridge significance `z` |
 
 <div class="side" markdown>
 <figure markdown>
-![reconstruction](../examples/jhon_rod/output_series/reconstruction.gif){ loading=lazy }
+![reconstruction](examples/jhon_rod/output_series/reconstruction.gif){ loading=lazy }
 <figcaption>reconstruction</figcaption>
 </figure>
 <figure markdown>
-![growth](../examples/jhon_rod/output_series/growth.gif){ loading=lazy }
+![growth](examples/jhon_rod/output_series/growth.gif){ loading=lazy }
 <figcaption>growth: from 2 min to 1 h of data</figcaption>
 </figure>
 </div>
 
 ??? example "All the pieces of jhon_rod"
 
-    ![pieces](../examples/jhon_rod/output_series/pieces.png){ loading=lazy }
+    ![pieces](examples/jhon_rod/output_series/pieces.png){ loading=lazy }
 
-## Series or modelled?
+## Unmodelled or modelled?
 
 The same images, the same hour around GW170817 and the same pieces: only the search differs, Sato ridges against a matched filter. In
 brackets, the same recipe at random times.
 
 | Example | Search | Pieces from H1, L1, V1 | Likeness | Score | Run time |
 |---|---|---|---|---|---|
-| jhon_rod | series | 12, 4, 55 | 0.72 (-0.02) | 0.67 (-0.01) | 35 s |
+| jhon_rod | unmodelled | 12, 4, 55 | 0.72 (-0.02) | 0.67 (-0.01) | 35 s |
 | jhon_rod | modelled | 13, 21, 37 | 0.75 (0.01) | 0.73 (0.04) | 40 s |
-| lying_figure_red | series | 1, 1, 66 | 0.35 (0.01) | 0.40 (0.06) | 37 s |
+| lying_figure_red | unmodelled | 1, 1, 66 | 0.35 (0.01) | 0.40 (0.06) | 37 s |
 | lying_figure_red | modelled | 21, 16, 31 | 0.73 (-0.09) | 0.63 (-0.03) | 41 s |
 
 *Likeness: median correlation of the data with each piece. Score: correlation of the image with its contours.*
 
 <div class="side" markdown>
 <figure markdown>
-![lying_figure_red, series](../examples/lying_figure_red/output_series/output_all.png){ .pixels loading=lazy }
-<figcaption>lying_figure_red, series</figcaption>
+![lying_figure_red, unmodelled](examples/lying_figure_red/output_series/output_all.png){ .pixels loading=lazy }
+<figcaption>lying_figure_red, unmodelled</figcaption>
 </figure>
 <figure markdown>
-![lying_figure_red, modelled](../examples/lying_figure_red/output_modelled/output_all.png){ .pixels loading=lazy }
+![lying_figure_red, modelled](examples/lying_figure_red/output_modelled/output_all.png){ .pixels loading=lazy }
 <figcaption>lying_figure_red, modelled</figcaption>
 </figure>
 </div>
 
-On the drawing the two are close. On the lying figure `series` is much weaker: the pieces are long, almost horizontal lines, and Virgo's
+On the drawing the two are close. On the lying figure the unmodelled mode is much weaker: the pieces are long, almost horizontal lines, and Virgo's
 spectrogram is full of such ridges, its spectral lines. Prefer the modelled mode for pictures made of horizontal lines.
-[The same comparison over three hours of data](../comparison.md).
+[The same comparison over three hours of data](comparison.md).

@@ -15,15 +15,15 @@ The chirp is bent along the figure's outline; the two pieces of the glitch move 
 
 ![jhon_rod, structures mode](examples/jhon_rod/output_deform/summary.png){ loading=lazy }
 
-### Structures mode, method series
+### Unmodelled mode
 
 ```bash
-GWarhol structure examples/jhon_rod/config_series.yaml
+GWarhol unmodelled examples/jhon_rod/config_series.yaml
 ```
 
-One hour of data searched for the drawing, [without a signal model](structures/series.md).
+One hour of data searched for the drawing, [without a signal model](unmodelled.md).
 
-![jhon_rod, method series](examples/jhon_rod/output_series/summary.png){ loading=lazy }
+![jhon_rod, unmodelled mode](examples/jhon_rod/output_series/summary.png){ loading=lazy }
 
 ### Modelled mode
 

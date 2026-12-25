@@ -8,11 +8,11 @@ The strain of each detector is looked for in this order:
 2. **The cache**, `data/gwosc_cache`.
 3. **[GWOSC](https://gwosc.org)**, the public data, then cached. The first download takes a few minutes.
 
-It is read at 4096 Hz, with a margin on each side for the whitening: 256 s in structures mode, 64 s with the method `series` and in modelled mode. `run.json` says where
+It is read at 4096 Hz, with a margin on each side for the whitening: 256 s in structures mode, 64 s in the unmodelled and modelled modes. `run.json` says where
 each detector's data came from.
 
 Missing data are stored by GWOSC as NaN. In structures mode the run stops with an error if there are any in the window or its margin. With the
-method `series` and in modelled mode, the stretches without data are skipped.
+unmodelled and modelled modes, the stretches without data are skipped.
 
 ## Networks
 

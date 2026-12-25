@@ -769,7 +769,7 @@ def check_outputs_switch():
 
 
 def check_cli():
-    """GWarhol structure | modelled: --skip adds to the YAML's outputs, the wrong command and an unknown output are usage errors."""
+    """GWarhol structure | modelled | unmodelled: --skip adds to the YAML's outputs, the wrong command and an unknown output are usage errors."""
     import tempfile
     from unittest import mock
     from typer.testing import CliRunner
@@ -781,7 +781,11 @@ def check_cli():
         assert [k for k, v in run.call_args[0][0]["outputs"].items() if not v] == ["animation", "source", "target"]
         run.reset_mock()
         assert go("modelled", tmp) == go("structure", tmp, "--skip", "templates") == go("structure", "/nowhere.yaml") == 2
-        assert not run.called
+        assert go("structure", "examples/jhon_rod/config_series.yaml") == 2 and not run.called
+    with mock.patch("gwarhol.series.main") as run:
+        assert go("unmodelled", "examples/jhon_rod/config_series.yaml", "--skip", "pieces") == 0
+        assert [k for k, v in run.call_args[0][0]["outputs"].items() if not v] == ["pieces"]
+        assert go("unmodelled", tmp) == go("unmodelled", "examples/jhon_rod/config_series.yaml", "--skip", "animation") == 2
 
 
 def check_waveforms():
@@ -853,28 +857,104 @@ def check_ridges_fresh():
     assert fresh(cands, [(0, 100.0)]) == cands[1:], fresh(cands, [(0, 100.0)])
 
 
-def check_series_config():
-    """structures.method: chunk is the default (one window, its span checked); series searches a span of any length with the series
-    options; another method or a misspelt series option is refused."""
+def check_unmodelled_config():
+    """mode: unmodelled searches a span of any length with the options under rearrange.unmodelled, run by GWarhol unmodelled only; a
+    misspelt option, unknown contours and the old form (structures with method: series) are refused."""
     from gwarhol.config import load_config
-    assert load_config("examples/jhon_rod/config_deform.yaml", "structure")["rearrange"]["structures"]["method"] == "chunk"
-    c = load_config("examples/jhon_rod/config_series.yaml", "structure")
-    assert c["rearrange"]["series"]["piece_px"] == 8 and c["transform"]["q"] == 0.0 and c["data"]["window"] == [-1800.0, 1800.0], c
+    c = load_config("examples/jhon_rod/config_series.yaml", "unmodelled")
+    assert c["rearrange"]["unmodelled"]["piece_px"] == 8 and c["transform"]["q"] == 0.0 and c["data"]["window"] == [-1800.0, 1800.0], c
+    assert "method" not in load_config("examples/jhon_rod/config_deform.yaml", "structure")["rearrange"]["structures"]
     p = os.path.join(TMP, "gwarhol_series.yaml")
     text = open("examples/jhon_rod/config_series.yaml").read()
-    for bad in (text.replace("method: series", "method: nope"), text.replace("piece_px:", "piece_pix:"),
-                text.replace("piece_px: 8", "piece_px: 8\n    contours: nope")):
+    old = text.replace("mode: unmodelled", "mode: structures\n  structures: {method: series}").replace("  unmodelled:", "  series:")
+    for bad, command in ((text, "structure"), (text.replace("piece_px:", "piece_pix:"), "unmodelled"),
+                         (text.replace("piece_px: 8", "piece_px: 8\n    contours: nope"), "unmodelled"), (old, "structure"), (old, None)):
         open(p, "w").write(bad)
         try:
-            load_config(p, "structure")
+            load_config(p, command)
         except ValueError:
             continue
-        raise AssertionError("accepted a wrong series config")
+        raise AssertionError(f"accepted a wrong unmodelled config ({command})")
 
+
+def check_series_reuse():
+    """A new track takes an old one's data when it lies within keep_px of it (mean nearest-point distance both ways): the same track or
+    one moved by 1 px is kept at keep_px 1.5, one moved by 3 px is not; an old track serves one new track only, the closer."""
+    import numpy as np
+    from gwarhol.series import reuse
+    t = np.c_[np.arange(8.0), np.arange(8.0) + 20]
+    assert reuse([t, t + [0, 1], t + [3, 0]], [t], 1.5) == [0, None, None]
+    assert reuse([t + [0, 1], t + [3, 0]], [t], 1.5) == [0, None]
+    assert reuse([t + [1, 0], t + 0.2], [t, t + [40, 0]], 1.5) == [None, 0]
+    assert reuse([], [t], 1.5) == [] and reuse([t], [], 1.5) == [None]
+
+
+def check_video_config():
+    """GWarhol video takes an unmodelled or modelled config with input.video: the video block defaults to fps 15, max_seconds 20, keep_px
+    1.5; an unknown video option, input.image with GWarhol video, input.video with another command and in structures mode are refused."""
+    from gwarhol.config import load_config
+    text = open("examples/jhon_rod/config_series.yaml").read().replace("  image: examples/jhon_rod/input.png", "  video: clip.mp4")
+    p = os.path.join(TMP, "gwarhol_video.yaml")
+    open(p, "w").write(text)
+    c = load_config(p, "video")
+    assert c["video"] == {"fps": 15.0, "max_seconds": 20.0, "keep_px": 1.5} and c["outputs"] == {"video": True, "side_by_side": True}, c
+    m = open("examples/jhon_rod/config_modelled.yaml").read().replace("  image: examples/jhon_rod/input.png", "  video: clip.mp4")
+    open(p, "w").write(m)
+    c = load_config(p, "video")
+    assert c["rearrange"]["mode"] == "modelled" and c["video"]["fps"] == 15.0 and c["rearrange"]["modelled"]["piece_px"] == 8, c
+    for bad, command in ((text + "video: {fps: 10, speed: 2}\n", "video"), (open("examples/jhon_rod/config_series.yaml").read(), "video"),
+                         (text, "unmodelled"), (m, "modelled"), (text.replace("mode: unmodelled", "mode: structures"), "video")):
+        open(p, "w").write(bad)
+        try:
+            load_config(p, command)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted a wrong video config ({command})")
+
+
+def check_video_frames():
+    """video.frames takes a clip at fps (a 2 s clip at 30 fps gives 30 frames at 15 fps), video.encode makes an MP4 of a folder of frames
+    that ffprobe reads back with as many frames."""
+    import glob, subprocess, tempfile
+    from gwarhol import video
+    tmp = tempfile.mkdtemp()
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=2:size=64x48:rate=30", f"{tmp}/clip.mp4"], check=True)
+    assert abs(video.duration(f"{tmp}/clip.mp4") - 2) < 0.1
+    os.makedirs(f"{tmp}/f")
+    pngs = video.frames(f"{tmp}/clip.mp4", 15, f"{tmp}/f")
+    assert len(pngs) == 30 and pngs == sorted(glob.glob(f"{tmp}/f/*.png")), len(pngs)
+    video.encode(f"{tmp}/f", 15, f"{tmp}/out.mp4")
+    n = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames",
+                        "-of", "csv=p=0", f"{tmp}/out.mp4"], capture_output=True, text=True, check=True).stdout
+    assert int(n) == 30, n
+
+
+def check_series_node_tracks():
+    """node_tracks gives every piece's track where it lies in the image (absolute columns, as the triggers' tracks), so a piece that
+    does not move matches its old trigger."""
+    from gwarhol.series import node_tracks
+    pieces = _pieces()
+    tracks = node_tracks(pieces, _m_cfg(), 128, [35, 512])
+    cols = [float(pieces[c][1][j]) for c, (nd, _) in enumerate(pieces) for j in range(len(nd))]
+    assert len(tracks) == len(cols) and all(abs(t[:, 1].mean() - x) < 3 for t, x in zip(tracks, cols)), [t[:, 1].mean() for t in tracks[:3]]
+    assert all(36 < t[:, 1].mean() < 92 for t in tracks[:len(pieces[0][0])])                 # the circle: columns 39 to 89
+
+
+def check_series_carry():
+    """A reused trigger keeps its data time, so the data follow the piece across columns, and its reference track moves along in time
+    only: a piece drifting in frequency loses its data once it is keep_px away from where the data are."""
+    import numpy as np
+    from gwarhol.series import carry, reuse
+    t = np.c_[np.full(8, 40.0), np.arange(8.0) + 50]                  # flat: a shift in rows is its distance
+    o = {"gps": 100.0, "column": 50.0, "track": t, "stretch_index": 1, "z": 9.0, "detector": "H1", "likeness": 0.7, "curve": 4, "lam": 2.0}
+    c = carry(o, 0, 3, 7, 53.0)
+    assert c["gps"] == 100.0 and c["column"] == 53.0 and (c["curve"], c["lam"], c["node"], c["stretch_index"]) == (0, 3.0, 7, 1)
+    assert np.array_equal(c["ref"], t + [0, 3]) and "detector" not in c and "likeness" not in c and "track" not in c
+    assert reuse([t + [1, 3]], [c["ref"]], 1.5) == [0] and reuse([t + [2, 3]], [c["ref"]], 1.5) == [None]
 
 
 def check_series_silhouette():
-    """contours: silhouette gives method series the borders between dark and light, the curves of modelled mode."""
+    """contours: silhouette gives the unmodelled mode the borders between dark and light, the curves of modelled mode."""
     from PIL import Image
     from gwarhol.contours import silhouette_curves
     from gwarhol.image import load_target

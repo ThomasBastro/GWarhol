@@ -1,6 +1,6 @@
 # Structures mode: outputs
 
-These are the outputs of the method `chunk`; those of `series` are on [its page](series.md#outputs). Everything is written to `output_dir`. Each name below can be [switched off](../reference/configuration.md#outputs).
+Everything is written to `output_dir`. Each name below can be [switched off](../reference/configuration.md#outputs).
 
 | Name | File | What it shows |
 |---|---|---|

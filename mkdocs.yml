@@ -57,7 +57,8 @@ nav:
       - How it works: structures/index.md
       - Options: structures/options.md
       - Outputs: structures/outputs.md
-      - Method series: structures/series.md
+  - Unmodelled mode: unmodelled.md
+  - Video: video.md
   - Modelled mode:
       - How it works: modelled/index.md
       - Options: modelled/options.md
@@ -66,7 +67,7 @@ nav:
       - Many images at once: modelled/batch.md
   - Examples:
       - Gallery: gallery.md
-      - Series and modelled over three hours: comparison.md
+      - Unmodelled and modelled over three hours: comparison.md
   - Reference:
       - Command line: reference/cli.md
       - Common settings: reference/configuration.md

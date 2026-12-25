@@ -5,10 +5,10 @@
 | Path | Content |
 |---|---|
 | `gwarhol/_cli/` | the command: `core.py` for the shared options, one file per subcommand |
-| `gwarhol/config.py` | loads and checks the YAML; the defaults (`STRUCTURES`, `SERIES`, `MODELLED`) and the names of the outputs (`OUTPUTS`) |
+| `gwarhol/config.py` | loads and checks the YAML; the defaults (`STRUCTURES`, `UNMODELLED`, `MODELLED`) and the names of the outputs (`OUTPUTS`) |
 | `gwarhol/data.py`, `image.py`, `contours.py` | the strain, the input image, its lines |
 | `gwarhol/rearrange.py` | the structures pipeline, with `qtransform.py`, `structures.py`, `solve.py`, `report.py` and `animate.py` |
-| `gwarhol/series.py` | the method `series`, which reuses the helpers of the modelled pipeline without changing them |
+| `gwarhol/series.py` | the unmodelled mode, which reuses the helpers of the modelled pipeline without changing them |
 | `gwarhol/modelled.py` | the modelled pipeline, with `approximant.py` and `modelled_figures.py` |
 | `gwarhol/checks.py` | the self-checks |
 | `examples/` | the configs of the examples and their tracked outputs |
@@ -40,7 +40,7 @@ To add a check, write a function `check_<name>`: it is found by its name.
 ## Adding an output
 
 1. Add its name to `OUTPUTS` in `gwarhol/config.py`. `--skip`, `--help` and the YAML's `outputs` then know it.
-2. Write it, if it is on, in `report.write` (structures), `series.write` (series) or `modelled_figures.write` (modelled).
+2. Write it, if it is on, in `report.write` (structures), `series.write` (unmodelled) or `modelled_figures.write` (modelled).
 3. Add it to the table of outputs of its mode in this documentation.
 
 ## This documentation

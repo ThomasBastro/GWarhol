@@ -1,6 +1,6 @@
 # Structures mode: options
 
-These are the blocks specific to this mode, with the method `chunk`. Those of `series` are on [its page](series.md#options). `input`, `data` and `outputs` are in
+These are the blocks specific to this mode. `input`, `data` and `outputs` are in
 [Common settings](../reference/configuration.md).
 
 ## A full config
@@ -46,7 +46,6 @@ All optional.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `method` | `chunk` | `chunk` (one window rebuilt) or [`series`](series.md) (a whole span searched) |
 | `deform` | `2` | how many of the largest structures are bent along the image's curves; the others move rigidly |
 | `contours` | `auto` | where the curves come from: `ml` (networks), `iso` (iso-line of the luminance) or `auto` (`ml` for photos, `iso` for drawings) |
 | `chirp_z` | `6.0` | significance a chirp track needs to be kept |

@@ -12,13 +12,33 @@ GWarhol [--version] [--help] COMMAND CONFIG [OPTIONS]
 GWarhol structure CONFIG [--skip OUTPUT]...
 ```
 
-Moves the Q-transform's pixels to form the image, or searches a whole span for it with the method [`series`](../structures/series.md). For
-the modes `structures`, `per_channel` and `joint`.
+Moves the Q-transform's pixels to form the image. For the modes `structures`, `per_channel` and `joint`.
 
 | Argument | Meaning |
 |---|---|
 | `CONFIG` | YAML file of the run |
-| `--skip OUTPUT` | output not to write; repeat it for several. Names in [Outputs](../structures/outputs.md), or [those of `series`](../structures/series.md#outputs) |
+| `--skip OUTPUT` | output not to write; repeat it for several. Names in [Outputs](../structures/outputs.md) |
+
+## `GWarhol unmodelled`
+
+```bash
+GWarhol unmodelled CONFIG [--skip OUTPUT]...
+```
+
+Searches the data for the image without a signal model. For the mode `unmodelled`.
+
+| Argument | Meaning |
+|---|---|
+| `CONFIG` | YAML file of the run |
+| `--skip OUTPUT` | output not to write; repeat it for several. Names in [Outputs](../unmodelled.md#outputs) |
+
+## `GWarhol video`
+
+```bash
+GWarhol video CONFIG [--skip OUTPUT]...
+```
+
+Rebuilds a clip (`input.video`) frame by frame with the unmodelled mode. See [Video](../video.md).
 
 ## `GWarhol modelled`
 

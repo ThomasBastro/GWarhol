@@ -22,6 +22,7 @@ Run everything from the repo root: image paths in the configs and checks are rel
 pip install -e .                                          # installs the GWarhol command (`python -m gwarhol` is the same)
 GWarhol structure examples/jhon_rod/config_deform.yaml    # structures mode (in use; also per_channel, joint), writes to output_dir
 GWarhol modelled examples/jhon_rod/config_modelled.yaml   # modelled mode; --skip <output> to leave an output out
+GWarhol unmodelled examples/jhon_rod/config_series.yaml   # unmodelled mode
 GWarhol modelled <config> --dry-run contours|templates    # stops before any data is read; figures in output_dir/dry_run
 python -m gwarhol.checks                                  # all self-checks (no pytest, no linter)
 python -m gwarhol.checks joint exif                       # only check_joint and check_exif
@@ -35,7 +36,7 @@ python -m gwarhol.checks joint exif                       # only check_joint and
 ## Architecture
 
 The command is a Typer app in `gwarhol/_cli` (`core.py`: the app and shared options; one file per subcommand, heavy imports inside the
-function so that `--help` stays instant). `structure` calls `rearrange.main`, `modelled` calls `modelled.main`. Optional outputs are
+function so that `--help` stays instant). `structure` calls `rearrange.main`, `modelled` calls `modelled.main`, `unmodelled` calls `series.main`. Optional outputs are
 listed in `OUTPUTS` (`gwarhol/config.py`); a new figure needs its name there and its test in `report.write` or `modelled_figures.write`.
 
 `gwarhol/rearrange.py` wires the structures pipeline:
@@ -50,8 +51,12 @@ by FFT cross-correlation, the `deform` largest bent along the best of the curves
 curve fits) → `solve.solve_anchored`, the three channels in parallel.
 Its defaults are `STRUCTURES` in `gwarhol/config.py`. Other modes: `solve.solve_channels` or `solve_joint`.
 
-`structures.method: series` (`gwarhol/series.py`, options `SERIES`) is a second structures method: the image's contour pieces matched to the
-Sato ridges of a whole span (no PyCBC), mosaic and GIFs as in modelled mode. It imports modelled mode's helpers and must not change them
+**Unmodelled mode** (`rearrange.mode: unmodelled`, `GWarhol unmodelled`, `gwarhol/series.py`, options `UNMODELLED` under
+`rearrange.unmodelled`; formerly `structures.method: series`, now refused with a hint): the image's contour pieces matched to the
+Sato ridges of a whole span (no PyCBC), mosaic and GIFs as in modelled mode. `series.run` = `prepare` (data, ridge maps) + `search`
+(one image; `keep`: earlier triggers reused by pieces within `video.keep_px`, see `reuse`, `carry`). **GWarhol video**
+(`gwarhol/video.py`, options `VIDEO`): an unmodelled config with `input.video`; frames through ffmpeg, `prepare` once, `search` per
+frame with the previous frame's `res["keep"]`; outputs output.mp4, side_by_side.mp4, run.json. It imports modelled mode's helpers and must not change them
 (`gwarhol/modelled.py`, `modelled_figures.py` stay as they are). Reference config `examples/jhon_rod/config_series.yaml`.
 
 Conventions shared by all modules:

@@ -15,9 +15,6 @@ STRIDE = 4              # columns (1 s) between candidate windows in interval mo
 
 
 def main(cfg):
-    if cfg["rearrange"]["mode"] == "structures" and cfg["rearrange"]["structures"]["method"] == "series":
-        from gwarhol.series import main as series                       # a whole span searched piece by piece
-        return series(cfg)
     os.makedirs(cfg["output_dir"], exist_ok=True)
     n, d = cfg["transform"]["pixels"], cfg["data"]
     tgt = load_target(cfg["input"]["image"], cfg["input"]["kind"], n, cfg["input"].get("fill", "white"), cfg["input"].get("crop"))

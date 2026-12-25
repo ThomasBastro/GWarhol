@@ -1,11 +1,7 @@
 # Structures mode
 
-Two methods, chosen by `rearrange.structures.method`:
-
-- **`chunk`**, the default: one window of data is rebuilt, every pixel moved once. This page describes it.
-- **[`series`](series.md)**: a whole span of data is searched for the image's lines, piece by piece.
-
-## Method chunk
+One window of data is rebuilt into the image, every pixel moved once. To search a whole span for the image instead, see the
+[unmodelled](../unmodelled.md) and [modelled](../modelled/index.md) modes.
 
 Every output pixel is a real Q-transform pixel, and each is used exactly once. The signal and the glitches are not scattered: they are kept
 whole and bent along the lines of the image. The noise is sorted around them.

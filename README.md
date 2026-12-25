@@ -8,17 +8,18 @@ to three detectors, one per colour: **H1 → red, L1 → green, V1 → blue**.
 **Documentation: <https://thomasbastro.github.io/GWarhol/>**
 
 <p align="center">
-  <img src="examples/jhon_rod/output_series/reconstruction.gif" width="48%" alt="jhon_rod, structures mode, series">
+  <img src="examples/jhon_rod/output_series/reconstruction.gif" width="48%" alt="jhon_rod, unmodelled mode">
   <img src="examples/jhon_rod/output_modelled/reconstruction.gif" width="48%" alt="jhon_rod, modelled mode">
 </p>
-<p align="center"><em>The same drawing in one hour of public data around GW170817. Left: structures mode, method series (no signal
+<p align="center"><em>The same drawing in one hour of public data around GW170817. Left: unmodelled mode (no signal
 model). Right: modelled mode (matched filter).</em></p>
 
 ## Quick start
 
 ```bash
 pip install -e .
-GWarhol structure examples/jhon_rod/config_series.yaml    # structures mode, method series
+GWarhol unmodelled examples/jhon_rod/config_series.yaml   # unmodelled mode
+GWarhol video CONFIG                                      # a clip rebuilt frame by frame (input.video)
 GWarhol modelled examples/jhon_rod/config_modelled.yaml   # modelled mode
 GWarhol structure examples/jhon_rod/config_deform.yaml    # structures mode, method chunk
 ```
@@ -30,10 +31,10 @@ and, for a photo, the weights of two networks; both are then cached. `GWarhol --
 
 ## What it does
 
-- **Structures mode, method series** (`structures.method: series`): the image's lines are cut into short pieces, and each piece is
+- **Unmodelled mode** (`GWarhol unmodelled`): the image's lines are cut into short pieces, and each piece is
   searched for in a whole span of data (one hour in the examples), without a signal model, among the ridges of the spectrograms
   (Sato filter). The picture is the mosaic of the spectrograms where the pieces were found.
-  [More](https://thomasbastro.github.io/GWarhol/structures/series/)
+  [More](https://thomasbastro.github.io/GWarhol/unmodelled/)
 - **Modelled mode**: the same pieces become the templates of a PyCBC matched-filter search (`pycbc_inspiral`), and the picture is the
   mosaic at the best triggers. [More](https://thomasbastro.github.io/GWarhol/modelled/)
 - **Structures mode, method chunk** (the default): 32 s around an event are rebuilt into the image, every pixel of the Q-transforms

@@ -49,3 +49,4 @@ examples/*/segments/*/*
 !examples/*/segments/*/pieces.png
 !examples/*/segments/*/templates.png
 !examples/*/segments/*/timeline.png
+examples/video_test/

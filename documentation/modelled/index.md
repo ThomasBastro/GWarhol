@@ -84,6 +84,6 @@ templates).
 Most of it is one inverse FFT per template and stretch of data. PyCBC uses FFTW or MKL if it finds them. Otherwise GWarhol replaces PyCBC's
 slow numpy fallback with SciPy's FFTs and, on a Mac, Apple's Accelerate for the matched filter.
 
-The method [`series`](../structures/series.md#series-or-modelled) of the structures mode does the same without a matched filter; the two are compared there.
+The [unmodelled mode](../unmodelled.md#unmodelled-or-modelled) does the same without a matched filter; the two are compared there.
 
 For many pictures, see [Many images at once](batch.md).

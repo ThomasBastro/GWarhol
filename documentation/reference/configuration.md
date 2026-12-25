@@ -22,7 +22,7 @@ outputs: ...                   # optional
 | `image` | required | path of the picture |
 | `kind` | required | `photo` or `drawing` |
 | `fill` | `white` | colour given to transparent pixels, and to the padding of a drawing: `white` or `black` |
-| `crop` | whole image | modelled mode and method `series`: part of the image used, `[left, top, right, bottom]` as fractions |
+| `crop` | whole image | modelled and unmodelled modes: part of the image used, `[left, top, right, bottom]` as fractions |
 
 - **`photo`**: colours kept, cropped to a centred square, contrast stretched between the 1st and 99th percentiles.
 - **`drawing`**: padded to a square, so the whole drawing is kept. Strokes are made bright whatever their colour, in all three channels.
@@ -65,7 +65,7 @@ input:
 
 The data are used differently:
 
-| | Structures mode, `chunk` | Structures mode, `series`; modelled mode |
+| | Structures mode | Unmodelled and modelled modes |
 |---|---|---|
 | `event` | the window is the source image: it must span `pixels` × 0.25 s | the window is the data searched, of any length |
 | `interval` | the window of the interval that gives the best fidelity is used | the interval is the data searched |
@@ -85,5 +85,5 @@ or for one run, on top of those of the YAML:
 GWarhol modelled examples/jhon_rod/config_modelled.yaml --skip growth --skip sound
 ```
 
-The names are listed per mode ([structures](../structures/outputs.md), [series](../structures/series.md#outputs), [modelled](../modelled/outputs.md)) and by `--help`. `run.json` is
+The names are listed per mode ([structures](../structures/outputs.md), [unmodelled](../unmodelled.md#outputs), [modelled](../modelled/outputs.md)) and by `--help`. `run.json` is
 always written.

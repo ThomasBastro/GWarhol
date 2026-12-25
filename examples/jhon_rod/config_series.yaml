@@ -1,4 +1,4 @@
-# Example jhon_rod, structures mode, method series: the figure's strokes, cut into short pieces, are matched to the ridges (Sato filter)
+# Example jhon_rod, unmodelled mode: the figure's strokes, cut into short pieces, are matched to the ridges (Sato filter)
 # of the spectrograms of one hour of H1, L1 and V1 data around GW170817, without any signal model; the image is made of the
 # spectrograms at the best matches, piece by piece.
 name: jhon_rod_series
@@ -17,9 +17,7 @@ transform:
   frange: [35, 300]            # Hz, log axis
   pixels: 128
 rearrange:
-  mode: structures
-  structures:
-    method: series             # chunk: one window of data rebuilt | series: pieces found in the whole span
-  series:
+  mode: unmodelled
+  unmodelled:
     dt: 0.03125                # s per pixel: the image spans 4 s
     piece_px: 8                # px, length of a contour piece
