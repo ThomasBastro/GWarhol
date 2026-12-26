@@ -1,6 +1,6 @@
 # Unmodelled and modelled over three hours
 
-The two shared examples, searched by the [unmodelled mode](unmodelled.md) (Sato ridges, no signal model) and by the
+The two shared examples, searched by the [unmodelled mode](unmodelled.md) (learned ridge map, no signal model) and by the
 [modelled mode](modelled/index.md) (matched filter) in three hours of public O2 data, all with H1, L1 and V1 observing:
 
 | Hour | `event_gps` | In the data |
@@ -10,37 +10,40 @@ The two shared examples, searched by the [unmodelled mode](unmodelled.md) (Sato 
 | quiet | `1186963218` | no known event (12.7 hours before GW170817) |
 
 Each run is the example's own config (`config_series.yaml` or `config_modelled.yaml`) with only `event_gps` and `output_dir` changed:
-same image, same contour pieces, `window: [-1800, 1800]`. The figures are in `examples/<name>/segments/<hour>_<search>/`.
+same image, `window: [-1800, 1800]`. On the drawing both searches use the same contour pieces; on the photo the unmodelled mode cuts its
+own (`contours: adaptive`: longer pieces on straight runs, 38 against 68), so its score is measured against other contours. The figures are in `examples/<name>/segments/<hour>_<search>/`.
 
 ## Numbers
 
 In brackets, the same recipe at random times (the control, about 0). *Likeness: median correlation of the data with each piece.
-Score: correlation of the image with its contours.* The strongest trigger is the highest SNR (modelled) or ridge significance `z`
-(unmodelled) among the pieces kept.
+Score: correlation of the image with its contours.* The strongest trigger is the highest SNR among the pieces kept (modelled). The
+unmodelled ridge map saturates at 4 (the network was trained on a capped target), so it no longer singles out an event.
 
 | Example | Hour | Search | Pieces from H1, L1, V1 | Likeness | Score | Strongest |
 |---|---|---|---|---|---|---|
-| jhon_rod | GW170817 | unmodelled | 12, 4, 55 | 0.72 (-0.02) | 0.67 (-0.01) | z 934 |
+| jhon_rod | GW170817 | unmodelled | 17, 10, 44 | 0.66 (-0.02) | 0.73 (0.02) | – |
 | jhon_rod | GW170817 | modelled | 13, 21, 37 | 0.75 (0.01) | 0.73 (0.04) | SNR 107 |
-| jhon_rod | GW170814 | unmodelled | 8, 12, 51 | 0.70 (-0.04) | 0.62 (0.01) | z 651 |
+| jhon_rod | GW170814 | unmodelled | 6, 13, 52 | 0.65 (-0.05) | 0.65 (-0.01) | – |
 | jhon_rod | GW170814 | modelled | 11, 25, 35 | 0.76 (-0.04) | 0.71 (-0.02) | SNR 97 |
-| jhon_rod | quiet | unmodelled | 8, 12, 51 | 0.67 (-0.06) | 0.64 (-0.02) | z 334 |
+| jhon_rod | quiet | unmodelled | 14, 22, 35 | 0.63 (-0.03) | 0.68 (-0.04) | – |
 | jhon_rod | quiet | modelled | 13, 35, 23 | 0.75 (-0.05) | 0.75 (-0.03) | SNR 33 |
-| lying_figure_red | GW170817 | unmodelled | 1, 1, 66 | 0.35 (0.01) | 0.40 (0.06) | z 125 |
+| lying_figure_red | GW170817 | unmodelled | 4, 3, 31 | 0.51 (-0.05) | 0.45 (-0.03) | – |
 | lying_figure_red | GW170817 | modelled | 21, 16, 31 | 0.73 (-0.09) | 0.63 (-0.03) | SNR 13 |
-| lying_figure_red | GW170814 | unmodelled | 0, 2, 66 | 0.39 (-0.01) | 0.42 (-0.02) | z 197 |
+| lying_figure_red | GW170814 | unmodelled | 3, 4, 31 | 0.46 (-0.06) | 0.45 (-0.03) | – |
 | lying_figure_red | GW170814 | modelled | 18, 19, 31 | 0.68 (-0.04) | 0.60 (-0.05) | SNR 9 |
-| lying_figure_red | quiet | unmodelled | 1, 4, 63 | 0.36 (-0.03) | 0.39 (0.02) | z 37 |
+| lying_figure_red | quiet | unmodelled | 3, 2, 33 | 0.46 (0.02) | 0.44 (0.05) | – |
 | lying_figure_red | quiet | modelled | 7, 25, 36 | 0.68 (-0.06) | 0.65 (0.00) | SNR 10 |
 
-Every run takes 35 to 45 s, except the first on a new hour, which also downloads the Virgo data from GWOSC (2 to 4 min).
+A modelled run takes 35 to 45 s, an unmodelled one 75 to 115 s on CPU (the ridge network), plus 2 to 4 min the first time an hour's
+Virgo data are downloaded from GWOSC.
 
 - **The hour hardly matters.** Likeness and score change by a few hundredths from one hour to the next, the quiet hour included: the
   pictures are drawn with the noise's fluctuations, not with the events. An event or a glitch gives only a few very bright pieces (the
   strongest triggers).
-- **On the drawing the two searches are close**, modelled a little ahead in every hour.
-- **On the photo the unmodelled mode fails in every hour**: almost all its pieces come from V1. The photo's contours are long, nearly horizontal
-  lines, and Virgo's spectrogram is full of such ridges, its spectral lines. The modelled mode stays at a score of 0.60 to 0.65.
+- **On the drawing the two searches are close**: tied on the GW170817 hour (score 0.73), modelled ahead by 0.06 to 0.07 on the two others.
+- **On the photo the unmodelled mode stays behind in every hour** (score 0.44 to 0.45, modelled 0.60 to 0.65), and most of its pieces still
+  come from V1 (31 to 33 of 38). The photo's contours are long, nearly horizontal lines, and Virgo's spectrogram is full of such ridges,
+  its spectral lines.
 
 ## The images
 

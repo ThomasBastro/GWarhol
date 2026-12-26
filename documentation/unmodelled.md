@@ -85,14 +85,14 @@ The other options go under `rearrange.unmodelled`. All are optional, and an unkn
 
 ## Unmodelled or modelled?
 
-The same images, the same hour around GW170817 and the same pieces: only the search differs, Sato ridges against a matched filter. In
-brackets, the same recipe at random times.
+The same images and the same hour around GW170817; on the drawing the same pieces too (the photo's unmodelled pieces are its adaptive
+contours). The search differs: learned ridge map against a matched filter. In brackets, the same recipe at random times.
 
 | Example | Search | Pieces from H1, L1, V1 | Likeness | Score | Run time |
 |---|---|---|---|---|---|
-| jhon_rod | unmodelled | 12, 4, 55 | 0.72 (-0.02) | 0.67 (-0.01) | 35 s |
+| jhon_rod | unmodelled | 17, 10, 44 | 0.66 (-0.02) | 0.73 (0.02) | 93 s (CPU) |
 | jhon_rod | modelled | 13, 21, 37 | 0.75 (0.01) | 0.73 (0.04) | 40 s |
-| lying_figure_red | unmodelled | 1, 1, 66 | 0.35 (0.01) | 0.40 (0.06) | 37 s |
+| lying_figure_red | unmodelled | 4, 3, 31 | 0.51 (-0.05) | 0.45 (-0.03) | 87 s (CPU) |
 | lying_figure_red | modelled | 21, 16, 31 | 0.73 (-0.09) | 0.63 (-0.03) | 41 s |
 
 *Likeness: median correlation of the data with each piece. Score: correlation of the image with its contours.*
@@ -108,6 +108,6 @@ brackets, the same recipe at random times.
 </figure>
 </div>
 
-On the drawing the two are close. On the lying figure the unmodelled mode is much weaker: the pieces are long, almost horizontal lines, and Virgo's
-spectrogram is full of such ridges, its spectral lines. Prefer the modelled mode for pictures made of horizontal lines.
+On the drawing the two reach the same score. On the lying figure the unmodelled mode is weaker: the pieces are long, almost horizontal
+lines, and Virgo's spectrogram is full of such ridges, its spectral lines. Prefer the modelled mode for pictures made of horizontal lines.
 [The same comparison over three hours of data](comparison.md).
