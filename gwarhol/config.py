@@ -24,8 +24,8 @@ UNMODELLED = {"dt": 0.03125, "piece_px": 8, "max_duration": 1.0, "contours": "au
 
 # GWarhol video (gwarhol/video.py), an unmodelled or modelled config with input.video: fps: frames taken per second of the clip; max_seconds: longest
 # clip accepted; keep_px (unmodelled only): a piece keeps the previous frame's data when its track lies within this mean distance (px)
-# of the old one.
-VIDEO = {"fps": 15.0, "max_seconds": 20.0, "keep_px": 1.5}
+# of the old one; searches (modelled only): searches of 8 frames run at once, each of about one process per detector.
+VIDEO = {"fps": 15.0, "max_seconds": 20.0, "keep_px": 1.5, "searches": 2.0}
 
 # Modelled mode defaults (gwarhol/modelled.py). dt (s): duration of an image pixel, short so that a template is short and its SNR is
 # gathered in a loud moment; piece_px: length of a contour piece; max_duration (s): longest template allowed; contours: auto (ml for
@@ -56,6 +56,8 @@ def _video(c, needs):
         if set(c["video"]) != set(VIDEO):
             raise ValueError(f"unknown video options: {sorted(set(c['video']) - set(VIDEO))}")
         c["video"] = {k: float(x) for k, x in c["video"].items()}
+        if c["video"]["searches"] < 1 or c["video"]["searches"] % 1:
+            raise ValueError("video.searches must be a whole number, 1 or more")
     return c
 
 
@@ -72,7 +74,7 @@ def load_config(path, command=None):
         raise ValueError("method series is now its own mode: rearrange.mode: unmodelled, its options under rearrange.unmodelled, "
                          "run by GWarhol unmodelled")
     needs = r["mode"] if r["mode"] in ("modelled", "unmodelled") else "structure"
-    if "video" in (c.get("input") or {}):                             # a clip: an unmodelled search per frame
+    if "video" in (c.get("input") or {}):                             # a clip: a search per frame
         if needs not in ("unmodelled", "modelled"):
             raise ValueError("input.video needs rearrange.mode: unmodelled or modelled")
         needs = "video"

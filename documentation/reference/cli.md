@@ -38,7 +38,8 @@ Searches the data for the image without a signal model. For the mode `unmodelled
 GWarhol video CONFIG [--skip OUTPUT]...
 ```
 
-Rebuilds a clip (`input.video`) frame by frame with the unmodelled mode. See [Video](../video.md).
+Rebuilds a clip (`input.video`) frame by frame with the unmodelled or the modelled mode. Run again after an interruption, it goes on
+from the frames already done. See [Video](../video.md).
 
 ## `GWarhol modelled`
 
