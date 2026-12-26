@@ -41,7 +41,7 @@ The options of the mode (`rearrange.unmodelled` or `rearrange.modelled`) apply t
 
 ## How it works
 
-1. **Once.** The frames are taken at `fps`; every detector's span is read, whitened and put through the Sato filter, as in the
+1. **Once.** The frames are taken at `fps`; every detector's span is read, whitened and turned into a ridge map, as in the
    unmodelled mode.
 2. **Every frame.** The frame's lines are cut into pieces. A piece close to one of the previous frame's keeps its data, moved in time to
    follow it; a piece that moved more than `keep_px` in frequency, or that is new, is searched for as in the unmodelled mode.
