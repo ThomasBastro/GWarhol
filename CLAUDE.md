@@ -55,8 +55,9 @@ Its defaults are `STRUCTURES` in `gwarhol/config.py`. Other modes: `solve.solve_
 `rearrange.unmodelled`; formerly `structures.method: series`, now refused with a hint): the image's contour pieces matched to the
 Sato ridges of a whole span (no PyCBC), mosaic and GIFs as in modelled mode. `series.run` = `prepare` (data, ridge maps) + `search`
 (one image; `keep`: earlier triggers reused by pieces within `video.keep_px`, see `reuse`, `carry`). **GWarhol video**
-(`gwarhol/video.py`, options `VIDEO`): an unmodelled config with `input.video`; frames through ffmpeg, `prepare` once, `search` per
-frame with the previous frame's `res["keep"]`; outputs output.mp4, side_by_side.mp4, run.json. It imports modelled mode's helpers and must not change them
+(`gwarhol/video.py`, options `VIDEO`): an unmodelled or modelled config with `input.video`; frames through ffmpeg, `prepare` once, `search` per
+frame with the previous frame's `res["keep"]`; outputs output.mp4, side_by_side.mp4, run.json. Modelled configs: `main_batch`, 8 frames per search, `video.searches` at once. Finished frames wait in
+`output_dir/partial_<settings>` (`_settings`: a new option that changes the images must be in it), so that a stopped run goes on and gives the same video. It imports modelled mode's helpers and must not change them
 (`gwarhol/modelled.py`, `modelled_figures.py` stay as they are). Reference config `examples/jhon_rod/config_series.yaml`.
 
 Conventions shared by all modules:

@@ -26,6 +26,8 @@ examples/*/output_modelled*/
 !examples/jhon_rod/output_modelled/
 examples/*/output*/search/
 examples/*/output*/dry_run/
+# GWarhol video: frames of an unfinished run
+examples/*/output*/partial_*/
 # Documentation site, built by zensical from documentation/
 site/
 .cache/

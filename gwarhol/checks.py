@@ -891,18 +891,18 @@ def check_series_reuse():
 
 def check_video_config():
     """GWarhol video takes an unmodelled or modelled config with input.video: the video block defaults to fps 15, max_seconds 20, keep_px
-    1.5; an unknown video option, input.image with GWarhol video, input.video with another command and in structures mode are refused."""
+    1.5, searches 2; half a search, an unknown video option, input.image with GWarhol video, input.video with another command and in structures mode are refused."""
     from gwarhol.config import load_config
     text = open("examples/jhon_rod/config_series.yaml").read().replace("  image: examples/jhon_rod/input.png", "  video: clip.mp4")
     p = os.path.join(TMP, "gwarhol_video.yaml")
     open(p, "w").write(text)
     c = load_config(p, "video")
-    assert c["video"] == {"fps": 15.0, "max_seconds": 20.0, "keep_px": 1.5} and c["outputs"] == {"video": True, "side_by_side": True}, c
+    assert c["video"] == {"fps": 15.0, "max_seconds": 20.0, "keep_px": 1.5, "searches": 2.0} and c["outputs"] == {"video": True, "side_by_side": True}, c
     m = open("examples/jhon_rod/config_modelled.yaml").read().replace("  image: examples/jhon_rod/input.png", "  video: clip.mp4")
     open(p, "w").write(m)
     c = load_config(p, "video")
     assert c["rearrange"]["mode"] == "modelled" and c["video"]["fps"] == 15.0 and c["rearrange"]["modelled"]["piece_px"] == 8, c
-    for bad, command in ((text + "video: {fps: 10, speed: 2}\n", "video"), (open("examples/jhon_rod/config_series.yaml").read(), "video"),
+    for bad, command in ((text + "video: {fps: 10, speed: 2}\n", "video"), (m + "video: {searches: 0.5}\n", "video"), (open("examples/jhon_rod/config_series.yaml").read(), "video"),
                          (text, "unmodelled"), (m, "modelled"), (text.replace("mode: unmodelled", "mode: structures"), "video")):
         open(p, "w").write(bad)
         try:
@@ -927,6 +927,110 @@ def check_video_frames():
     n = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames",
                         "-of", "csv=p=0", f"{tmp}/out.mp4"], capture_output=True, text=True, check=True).stdout
     assert int(n) == 30, n
+
+
+def _clip(mode, tmp, frames=5):
+    """Config of a clip whose frame k (from 1) is grey level 40 k; its PNGs stand in for ffmpeg's."""
+    from PIL import Image
+    from gwarhol.config import load_config
+    os.makedirs(tmp, exist_ok=True)
+    clip, p = f"{tmp}/clip.mp4", f"{tmp}/c.yaml"
+    open(clip, "w").write("clip")
+    name = {"unmodelled": "series"}.get(mode, mode)
+    text = open(f"examples/jhon_rod/config_{name}.yaml").read().replace("  image: examples/jhon_rod/input.png", f"  video: {clip}")
+    open(p, "w").write(text)
+    cfg = {**load_config(p, "video"), "output_dir": f"{tmp}/out"}
+
+    def pngs(path, fps, folder):
+        for k in range(1, frames + 1):
+            a = np.full((32, 32, 3), 40 * k, np.uint8); a[8:20, 8:20] = 0
+            Image.fromarray(a).save(f"{folder}/{k:05d}.png")
+        return [f"{folder}/{k:05d}.png" for k in range(1, frames + 1)]
+    return cfg, pngs
+
+
+def check_video_resume():
+    """An unmodelled clip stopped at a frame goes on from there: the finished frames are not searched again, the next one gets the
+    triggers of the last frame with lines, images and run.json are those of a run in one go, and the partial folder is removed. Other
+    settings do not take these frames. A dim clip is brought to white, by one factor for all its frames."""
+    import copy, glob, json, tempfile
+    from unittest import mock
+    from PIL import Image
+    from gwarhol import video
+    tmp, seen = tempfile.mkdtemp(), []
+
+    def search(cfg, prep, tgt, keep, extras, stop=None):
+        k = int(os.path.basename(cfg["input"]["image"])[:5])
+        if k == stop:
+            raise KeyboardInterrupt
+        seen.append((k, None if keep is None else (keep[0]["gps"], np.asarray(keep[0]["track"]).tolist())))
+        if k == 3:
+            raise ValueError("no contour found in the image")
+        x = np.zeros((3, 128, 128)); x[k % 3, 20:60, 20:60] = {4: 0.4}.get(k, 0.5)
+        return {"image": x, "triggers": [{}] * k, "score": [0.1 * k, None], "reused": k - 1,
+                "keep": [{"gps": 1187008882.43 + k / 3, "track": np.array([[k / 7, 1.0]])}]}
+
+    def go(cfg, stop=None):
+        shown = []
+        with mock.patch.multiple(video, duration=lambda p: 1.0, frames=pngs,
+                                 encode=lambda d, fps, out: shown.append([np.asarray(Image.open(f)) for f in sorted(glob.glob(d + "/*.png"))])), \
+             mock.patch("gwarhol.series.prepare", lambda *a: {"sources": {"H1": "test"}}), \
+             mock.patch("gwarhol.series.search", lambda *a, **k: search(*a, **k, stop=stop)):
+            video.main(copy.deepcopy(cfg))
+        return shown, {k: v for k, v in json.load(open(cfg["output_dir"] + "/run.json")).items() if k != "config"}
+
+    cfg, pngs = _clip("unmodelled", tmp)
+    once, info = go({**cfg, "output_dir": tmp + "/once"})
+    whole, seen[:] = list(seen), []
+    for stop in (4, 5):                                               # twice stopped: after the frame without lines, then one frame later
+        try:
+            go(cfg, stop)
+        except KeyboardInterrupt:
+            continue
+        raise AssertionError("not stopped")
+    assert len(glob.glob(tmp + "/out/partial_*/*.png")) == 3, glob.glob(tmp + "/out/partial_*/*")
+    other = {**cfg, "video": {**cfg["video"], "keep_px": 3.0}}
+    assert video._settings(other) != video._settings(cfg) == video._settings({**cfg, "video": {**cfg["video"], "searches": 1.0, "max_seconds": 9.0}})
+    again, info2 = go(cfg)
+    assert seen == whole and [k for k, _ in seen] == [1, 2, 3, 4, 5], (seen, whole)
+    assert info == info2 and info["sources"] == {"H1": "test"} and [r["frame"] for r in info["frames"]] == [1, 2, 3, 4, 5], info2
+    assert all(np.array_equal(a, b) for x, y in zip(once, again) for a, b in zip(x, y)) and len(again) == 2 and len(again[0]) == 5
+    assert np.array_equal(again[0][2], again[0][1]) and [again[0][i].max() for i in (0, 3, 4)] == [255, 204, 255]
+    assert not glob.glob(tmp + "/out/partial_*")
+
+
+def check_video_batch():
+    """A modelled batch: when its search fails, its frames are searched one by one; the bad one is reported, not marked finished, and the
+    others kept; a frame without a contour, or where nothing is found, is one without lines. A second call searches the bad one only."""
+    import json, tempfile
+    from unittest import mock
+    from PIL import Image
+    from gwarhol import video
+    tmp, calls = tempfile.mkdtemp(), []
+    cfg, pngs = _clip("modelled", tmp)
+    os.makedirs(tmp + "/in"); os.makedirs(tmp + "/work")
+    files = pngs(None, 15, tmp + "/in")
+
+    def main_batch(c, images, bad=2):
+        ks = [int(os.path.basename(p)[:5]) for p in images]
+        calls.append(ks)
+        if bad in ks:
+            raise RuntimeError("search failed (expected by this check)")
+        if 4 in ks:
+            raise ValueError("no trigger: lower snr_threshold")
+        for k in set(ks) - {3}:                                       # 3: no contour
+            os.makedirs(f"{c['output_dir']}/{k:05d}")
+            Image.new("RGB", (8, 8), (k, 0, 0)).save(f"{c['output_dir']}/{k:05d}/output.png")
+            json.dump({"triggers": [0] * k, "score": [k / 10, 0], "sources": {"H1": "test"}}, open(f"{c['output_dir']}/{k:05d}/run.json", "w"))
+
+    with mock.patch("gwarhol.modelled.main_batch", main_batch), mock.patch("traceback.print_exc"):
+        assert video._batch(cfg, files, [0, 1, 2, 3, 4], tmp + "/work", tmp) == [1]
+    assert calls == [[1, 2, 3, 4, 5], [1], [2], [3], [4], [5]], calls
+    rows = {k: json.load(open(f"{tmp}/work/{k:05d}.json"))["row"] for k in (1, 3, 4, 5)}
+    assert [rows[k]["score"] for k in (1, 3, 4, 5)] == [0.1, None, None, 0.5] and Image.open(tmp + "/work/00005.png").getpixel((0, 0)) == (5, 0, 0)
+    calls.clear()
+    with mock.patch("gwarhol.modelled.main_batch", lambda c, i: main_batch(c, i, None)):
+        assert video._batch(cfg, files, [0, 1, 2, 3, 4], tmp + "/work", tmp) == [] and calls == [[2]], calls
 
 
 def check_series_node_tracks():
