@@ -53,7 +53,10 @@ Its defaults are `STRUCTURES` in `gwarhol/config.py`. Other modes: `solve.solve_
 
 **Unmodelled mode** (`rearrange.mode: unmodelled`, `GWarhol unmodelled`, `gwarhol/series.py`, options `UNMODELLED` under
 `rearrange.unmodelled`; formerly `structures.method: series`, now refused with a hint): the image's contour pieces matched to the
-Sato ridges of a whole span (no PyCBC), mosaic and GIFs as in modelled mode. `series.run` = `prepare` (data, ridge maps) + `search`
+ridges of a whole span (no PyCBC), mosaic and GIFs as in modelled mode. Ridges: `ridge: ml` (default, `gwarhol/ridge_net.py`, a U-Net on
+the spectrograms at Q = 8, 16, 32 and the capped Sato map, weights `gwarhol/weights/ridge_multiq.pt`; training scripts are not in the
+repo) or `sato`. Contours: `auto` = `adaptive` for photos (`gwarhol/adaptive.py`: DexiNed lines ranked by strength x subject x texture
+up to a length budget, cut at corners into 16 or 6 px pieces), `strokes` for drawings. `series.run` = `prepare` (data, ridge maps) + `search`
 (one image; `keep`: earlier triggers reused by pieces within `video.keep_px`, see `reuse`, `carry`). **GWarhol video**
 (`gwarhol/video.py`, options `VIDEO`): an unmodelled or modelled config with `input.video`; frames through ffmpeg, `prepare` once, `search` per
 frame with the previous frame's `res["keep"]`; outputs output.mp4, side_by_side.mp4, run.json. Modelled configs: `main_batch`, 8 frames per search, `video.searches` at once. Finished frames wait in

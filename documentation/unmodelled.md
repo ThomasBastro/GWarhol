@@ -14,9 +14,13 @@ recipe at random times.*
 
 ## How it works
 
-1. **Pieces.** The image is reduced to its lines (U²-Net and DexiNed for photos, the middle of the strokes for drawings), cut into short
-   overlapping pieces as in modelled mode.
-2. **Ridges.** The spectrogram of each detector's whole span, at Q = 8, goes through a Sato ridge filter.
+1. **Pieces.** The image is reduced to its lines, cut into short overlapping pieces. For photos (`contours: adaptive`), every DexiNed line
+   is ranked by its strength, by how much of it lies on the main subject found by U²-Net, and down for dense texture (grass, fur); the
+   strongest are kept up to a fixed length of contour per image, so that a frame with a small subject still gets its lines. Lines are cut at
+   their corners; straight runs in 16 px pieces, the rest in 6 px pieces. For drawings, the middle of the strokes in `piece_px` pieces.
+2. **Ridges.** The spectrogram of each detector's whole span goes through a small network (`ridge: ml`). It sees the spectrogram at
+   Q = 8, 16 and 32 and the Sato ridge filter's response, and was trained on public O1/O2 data with tracks of random shapes injected, to
+   light up thin tracks and stay dark on noise and glitches. It never sees the image. `ridge: sato` is the Sato filter at Q = 8 alone.
 3. **Search.** Each piece is placed at the times where the ridges follow its track best. It is not rotated. The `followup` best places are
    compared with the piece in the spectrogram, and the most alike is kept. A stretch of data serves one piece only.
 4. **Image.** A mosaic of the spectrograms at these places, as in modelled mode. The same recipe at random times (`control.png`) gives no
@@ -36,13 +40,14 @@ The other options go under `rearrange.unmodelled`. All are optional, and an unkn
 | Option | Default | Meaning |
 |---|---|---|
 | `dt` | `0.03125` | seconds per pixel. The image spans `pixels` × `dt`, 4 s by default |
-| `piece_px` | `8` | length of a piece, in pixels |
+| `piece_px` | `8` | length of a piece, in pixels (not with `adaptive` contours, which choose their own) |
 | `max_duration` | `1.0` | longest piece allowed, in seconds. A longer one stops the run |
-| `contours` | `auto` | `ml` (networks), `strokes` (middle of the strokes), `silhouette` (borders between dark and light) or `auto` (`ml` for photos, `strokes` for drawings) |
+| `contours` | `auto` | `adaptive` (DexiNed lines ranked by strength and subject), `ml` (DexiNed lines on the U²-Net subject only), `strokes` (middle of the strokes), `silhouette` (borders between dark and light) or `auto` (`adaptive` for photos, `strokes` for drawings) |
+| `ridge` | `ml` | `ml` (the network above) or `sato` (Sato filter at Q = 8) |
 | `max_curves` | `60` | most lines kept, strongest first |
 | `min_curve` | `5` | shortest line kept, in pixels |
-| `edge_level` | `0.5` | `ml` only: edge probability of a line. Lower gives more detail |
-| `separation` | `2.0` | `ml` only: least distance between two lines, in pixels |
+| `edge_level` | `0.5` | `adaptive` and `ml`: edge probability of a line. Lower gives more detail |
+| `separation` | `2.0` | `adaptive` and `ml`: least distance between two lines, in pixels |
 | `subject_only` | `true` | `ml` only: drop the lines outside the main subject |
 | `shifts_px` | `[0]` | frequency shifts tried for a piece, in pixels |
 | `tile_stretch` | `3.0` | with `q: auto`, how much the time-frequency tiles may be drawn out along a piece |

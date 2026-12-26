@@ -20,5 +20,8 @@ GWarhol = "gwarhol._cli:app"
 [tool.setuptools]
 packages = ["gwarhol", "gwarhol._cli"]
 
+[tool.setuptools.package-data]
+gwarhol = ["weights/*.pt"]
+
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements.txt"] }

@@ -33,7 +33,7 @@ and, for a photo, the weights of two networks; both are then cached. `GWarhol --
 
 - **Unmodelled mode** (`GWarhol unmodelled`): the image's lines are cut into short pieces, and each piece is
   searched for in a whole span of data (one hour in the examples), without a signal model, among the ridges of the spectrograms
-  (Sato filter). The picture is the mosaic of the spectrograms where the pieces were found.
+  (found by a small network trained on public data; the Sato filter as an option). The picture is the mosaic of the spectrograms where the pieces were found.
   [More](https://thomasbastro.github.io/GWarhol/unmodelled/)
 - **Modelled mode**: the same pieces become the templates of a PyCBC matched-filter search (`pycbc_inspiral`), and the picture is the
   mosaic at the best triggers. [More](https://thomasbastro.github.io/GWarhol/modelled/)

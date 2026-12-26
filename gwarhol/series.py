@@ -18,16 +18,23 @@ PIECE_COLS = 13         # pieces per row of pieces.png
 CROP = 16               # px: half side of the data shown around a piece in pieces.png
 
 
+def how(cfg, s):
+    """The contours setting with auto resolved: adaptive for photos, strokes for drawings."""
+    return {"auto": "adaptive" if cfg["input"]["kind"] == "photo" else "strokes"}.get(s["contours"], s["contours"])
+
+
 def contours(cfg, tgt, s):
-    """Curves of the image as (points (row, col), closed): DexiNed + U^2-Net (background dropped), the borders between dark and light
-    (silhouette), or the skeleton of the strokes."""
+    """Curves of the image as (points (row, col), closed): DexiNed lines ranked by strength and subject (adaptive), DexiNed + U^2-Net
+    (ml: background dropped), the borders between dark and light (silhouette), or the skeleton of the strokes."""
     from skimage.morphology import skeletonize
+    from gwarhol.adaptive import curves
     from gwarhol.contours import chain, feature_curves, silhouette_curves
     inp, n = cfg["input"], tgt.shape[1]
-    how = {"auto": "ml" if inp["kind"] == "photo" else "strokes"}.get(s["contours"], s["contours"])
-    if how == "ml":
+    if how(cfg, s) == "adaptive":
+        return curves(inp["image"], inp["kind"], n, inp.get("fill", "white"), s, inp.get("crop"))
+    if how(cfg, s) == "ml":
         return feature_curves(inp["image"], inp["kind"], n, inp.get("fill", "white"), s, inp.get("crop"))
-    if how == "silhouette":
+    if how(cfg, s) == "silhouette":
         return silhouette_curves(inp["image"], inp["kind"], n, inp.get("fill", "white"), s, inp.get("crop"))
     return chain(skeletonize(tgt.mean(0) > 0.4), s["max_curves"], s["min_curve"])
 
@@ -47,16 +54,25 @@ def fresh(cands, used):
     return [c for c in cands if all(c["stretch_index"] != i or abs(c["gps"] - g) >= RIDGE_GAP for i, g in used)]
 
 
-def ridge_map(w, a, b, s, n, frange):
-    """Ridges of one detector's whitened series over [a, b): spectrogram at Q = RIDGE_Q in windows of n dt, put end to end, through the
-    Sato filter (structures.RIDGE_SIGMAS), in robust z-scores: (n, columns), column 0 starting at a."""
+def spectrogram(w, a, b, s, n, frange, q):
+    """One detector's whitened series over [a, b) at Q = q, in windows of n dt put end to end: (n, columns), column 0 starting at a."""
+    step = n * s["dt"]
+    return np.concatenate([amplitude(w, t, s, n, frange, q, margin=2.0) for t in np.arange(a, b - step + 1e-9, step)], 1)
+
+
+def sato_z(x):
+    """The Sato ridge filter (structures.RIDGE_SIGMAS) of a spectrogram, in robust z-scores."""
     from skimage.filters import sato
     from gwarhol.structures import MAD_GAUSS, RIDGE_SIGMAS
-    step = n * s["dt"]
-    r = sato(np.concatenate([amplitude(w, t, s, n, frange, RIDGE_Q, margin=2.0) for t in np.arange(a, b - step + 1e-9, step)], 1),
-             sigmas=RIDGE_SIGMAS, black_ridges=False)
+    r = sato(x, sigmas=RIDGE_SIGMAS, black_ridges=False)
     med = np.median(r)
-    return ((r - med) / (MAD_GAUSS * np.median(np.abs(r - med)))).astype(np.float32)
+    return (r - med) / (MAD_GAUSS * np.median(np.abs(r - med)))
+
+
+def ridge_map(w, a, b, s, n, frange):
+    """ridge: sato. Ridges of one detector's whitened series over [a, b): spectrogram at Q = RIDGE_Q through the Sato filter, in robust
+    z-scores: (n, columns), column 0 starting at a."""
+    return sato_z(spectrogram(w, a, b, s, n, frange, RIDGE_Q)).astype(np.float32)
 
 
 def ridge_scores(R, pieces, s, n, frange, skip=()):
@@ -134,6 +150,7 @@ def prepare(cfg, gps0, gps1):
     """What does not depend on the image, done once (for a video, once for all frames): every valid stretch of every detector, whitened,
     and its ridge map with the GPS time of its column 0."""
     from concurrent.futures import ThreadPoolExecutor
+    from gwarhol import ridge_net
     from gwarhol.data import strain, valid_segments
     s, n, fr = cfg["rearrange"]["unmodelled"], cfg["transform"]["pixels"], cfg["transform"]["frange"]
     s["rows"] = n / np.log(fr[1] / fr[0])                             # rows per unit of ln f
@@ -148,7 +165,7 @@ def prepare(cfg, gps0, gps1):
 
     def ridges(st):
         a, b = max(gps0 - n * s["dt"], st[1] + 2 * MARGIN), min(gps1 + n * s["dt"], st[2] - 2 * MARGIN)
-        return ridge_map(st[3], a, b, s, n, fr), a
+        return (ridge_net.ridge_map if s["ridge"] == "ml" else ridge_map)(st[3], a, b, s, n, fr), a
 
     with ThreadPoolExecutor(len(stretches)) as pool:
         maps = list(pool.map(ridges, stretches))
@@ -162,7 +179,8 @@ def search(cfg, prep, tgt, keep=None, extras=True):
     from concurrent.futures import ThreadPoolExecutor
     s, n, fr, q = cfg["rearrange"]["unmodelled"], cfg["transform"]["pixels"], cfg["transform"]["frange"], cfg["transform"]["q"]
     dets, stretches, sources, (gps0, gps1) = cfg["data"]["detectors"], prep["stretches"], prep["sources"], prep["span"]
-    pieces = cut(contours(cfg, tgt, s), s, n, fr)
+    from gwarhol import adaptive
+    pieces = (adaptive.cut if how(cfg, s) == "adaptive" else cut)(contours(cfg, tgt, s), s, n, fr)
     if not pieces:
         raise ValueError("no contour found in the image: lower min_curve or try another contours setting")
     print(f"{len(pieces)} contours, {sum(len(p[0]) for p in pieces)} pieces", flush=True)

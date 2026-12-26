@@ -862,13 +862,14 @@ def check_unmodelled_config():
     misspelt option, unknown contours and the old form (structures with method: series) are refused."""
     from gwarhol.config import load_config
     c = load_config("examples/jhon_rod/config_series.yaml", "unmodelled")
-    assert c["rearrange"]["unmodelled"]["piece_px"] == 8 and c["transform"]["q"] == 0.0 and c["data"]["window"] == [-1800.0, 1800.0], c
+    assert c["rearrange"]["unmodelled"]["ridge"] == "ml" and c["rearrange"]["unmodelled"]["piece_px"] == 8 and c["transform"]["q"] == 0.0 and c["data"]["window"] == [-1800.0, 1800.0], c
     assert "method" not in load_config("examples/jhon_rod/config_deform.yaml", "structure")["rearrange"]["structures"]
     p = os.path.join(TMP, "gwarhol_series.yaml")
     text = open("examples/jhon_rod/config_series.yaml").read()
     old = text.replace("mode: unmodelled", "mode: structures\n  structures: {method: series}").replace("  unmodelled:", "  series:")
     for bad, command in ((text, "structure"), (text.replace("piece_px:", "piece_pix:"), "unmodelled"),
-                         (text.replace("piece_px: 8", "piece_px: 8\n    contours: nope"), "unmodelled"), (old, "structure"), (old, None)):
+                         (text.replace("piece_px: 8", "piece_px: 8\n    contours: nope"), "unmodelled"),
+                         (text.replace("piece_px: 8", "piece_px: 8\n    ridge: nope"), "unmodelled"), (old, "structure"), (old, None)):
         open(p, "w").write(bad)
         try:
             load_config(p, command)
@@ -1071,6 +1072,34 @@ def check_series_silhouette():
     cfg = {"input": {"image": path, "kind": "drawing", "fill": "white"}}
     got, want = contours(cfg, load_target(path, "drawing", 128, "white"), s), silhouette_curves(path, "drawing", 128, "white", s)
     assert len(got) == len(want) == 1 and np.array_equal(got[0][0], want[0][0]) and got[0][1], (len(got), len(want))
+
+
+def check_adaptive_cut():
+    """contours: adaptive cuts a curve at its corners, straight runs in LONG px pieces: an L of two 40 px arms gives two runs of 4 or 5
+    pieces (half overlap; piece_px = 8 would give 9), a straight 40 px line one run."""
+    from gwarhol.adaptive import cut
+    from gwarhol.config import UNMODELLED
+    arm = np.arange(41.0)
+    line = np.c_[np.full(41, 60.0), 20 + arm]
+    ell = np.r_[line, np.c_[60 + arm[1:], np.full(40, 60.0)]]
+    for c, runs in ((line, 1), (ell, 2)):
+        got = cut([(c, False)], UNMODELLED, 128, [35.0, 300.0])
+        assert len(got) == runs and all(len(nodes) in (4, 5) for nodes, _ in got), [len(x[0]) for x in got]
+
+
+def check_ridge_net():
+    """ridge: ml, the multi-Q network's map: the shipped weights load, the output has the rows and columns of its input, and the tiled
+    pass gives what one pass over the whole map gives (away from the tiles' edges the overlap hides)."""
+    from gwarhol import ridge_net
+    rng = np.random.default_rng(0)
+    x = np.abs(rng.standard_normal((len(ridge_net.QS) + 1, 64, 1500))).astype(np.float32)
+    tiled = ridge_net.apply(x)
+    old = ridge_net.TILE
+    ridge_net.TILE = 4096
+    whole = ridge_net.apply(x)
+    ridge_net.TILE = old
+    assert tiled.shape == (64, 1500) and np.isfinite(tiled).all()
+    assert np.abs(tiled - whole).max() < 0.05 * np.abs(whole).max(), np.abs(tiled - whole).max()
 
 
 if __name__ == "__main__":

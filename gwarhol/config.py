@@ -12,13 +12,14 @@ STRUCTURES = {"chirp_z": 6.0, "ridge_low": 3.0, "ridge_high": 6.0, "min_pixels":
               "object_radius": 2, "deform": 2, "chirps": 1,
               "contours": "auto"}
 
-# Unmodelled mode (gwarhol/series.py: the image's contour pieces matched to the Sato ridges of a whole span of data), options under
-# rearrange.unmodelled. dt (s): duration of an image pixel; piece_px: length of a contour piece;
-# max_duration (s): longest piece; contours: auto (ml for photos, strokes for drawings) | ml | strokes; max_curves, min_curve (px),
+# Unmodelled mode (gwarhol/series.py: the image's contour pieces matched to the ridges of a whole span of data), options under
+# rearrange.unmodelled. dt (s): duration of an image pixel; piece_px: length of a contour piece (adaptive contours choose their own);
+# max_duration (s): longest piece; contours: auto (adaptive for photos, strokes for drawings) | adaptive | ml | strokes | silhouette;
+# ridge: ml (multi-Q network, ridge_net.py) | sato (Sato filter at Q = 8); max_curves, min_curve (px),
 # edge_level, separation, subject_only: the lines kept (as in modelled mode); shifts_px: frequency shifts tried for a piece; tile_stretch:
 # with q: auto, most the tiles are drawn out along a piece; followup: candidates per piece compared in the spectrogram; blend_px: width
 # of the mosaic's seams; gamma: tone curve of the spectrograms; growth_steps: images of growth.gif, each from twice the data before.
-UNMODELLED = {"dt": 0.03125, "piece_px": 8, "max_duration": 1.0, "contours": "auto", "max_curves": 60, "min_curve": 5, "edge_level": 0.5,
+UNMODELLED = {"dt": 0.03125, "piece_px": 8, "max_duration": 1.0, "contours": "auto", "ridge": "ml", "max_curves": 60, "min_curve": 5, "edge_level": 0.5,
               "separation": 2.0, "subject_only": True, "shifts_px": [0], "tile_stretch": 3.0, "followup": 50, "blend_px": 2.5, "gamma": 1.5,
               "growth_steps": 6}
 
@@ -97,8 +98,10 @@ def load_config(path, command=None):
         r["unmodelled"] = {**UNMODELLED, **r.get("unmodelled", {})}
         if set(r["unmodelled"]) != set(UNMODELLED):
             raise ValueError(f"unknown unmodelled options: {sorted(set(r['unmodelled']) - set(UNMODELLED))}")
-        if r["unmodelled"]["contours"] not in ("auto", "ml", "strokes", "silhouette"):
-            raise ValueError(f"unknown contours {r['unmodelled']['contours']}: auto, ml, strokes or silhouette")
+        if r["unmodelled"]["contours"] not in ("auto", "adaptive", "ml", "strokes", "silhouette"):
+            raise ValueError(f"unknown contours {r['unmodelled']['contours']}: auto, adaptive, ml, strokes or silhouette")
+        if r["unmodelled"]["ridge"] not in ("ml", "sato"):
+            raise ValueError(f"unknown ridge {r['unmodelled']['ridge']}: ml or sato")
         if "mdc" in d:
             raise ValueError("unmodelled mode reads detector strain only (no data.mdc)")
         t["q"] = 0.0 if t.get("q", "auto") == "auto" else float(t["q"])  # 0: adapted to each piece
