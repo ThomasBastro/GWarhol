@@ -79,6 +79,12 @@ Solver details that are easy to break (`gwarhol/solve.py`):
   structures mode `lambda > 0` is still unusable (over 20 min per channel).
 - Moves are limited to `radius_for(lambda)`, capped at `RADIUS_MAX` = 40 px. Solve time grows with the radius, so small non-zero `lambda` is the slowest case. `share_at_radius_cap` in `run.json` shows whether the limit matters.
 
+**Sound input** (`input.audio`, modelled mode, `gwarhol/audio.py`): partials followed in the spectrogram and attacks (vertical lines, `attacks`) take the place of the contours, then
+the same `cut` and `write_bank`; the columns cover the whole sound, beyond `pixels`. Search by `modelled.scan`; `audio.mosaic` makes the
+sound as the image is made. No loudness nor filter of the sound may enter it by
+default: `control.wav` must stay without the melody (`input.loudness` breaks this on purpose, for comparison). Reference
+configs `examples/ode_to_joy/config_audio.yaml` (partials) and `examples/drums/config_audio.yaml` (attacks).
+
 Modelled mode details that are easy to break:
 
 - `python -m gwarhol.approximant <args>` is `pycbc_inspiral` with the `GWarhol` approximant registered; nodes, Q and the detector's ASD
@@ -104,4 +110,4 @@ hand: a new option or output goes there.
 
 ## What stays local
 
-`.gitignore` keeps photos of people, images of unknown origin, `results/`, `data/`, `archive/` and `docs/` out of the repo; `archive/` and `data/` can hold LIGO-internal O3 data. Only the `jhon_rod` and `lying_figure_red` examples are shared. The `configs/gw170817_portrait*.yaml` files point to an ignored image (`images/portrait_test.png`), so they fail on a clone without it.
+`.gitignore` keeps photos of people, images of unknown origin, `results/`, `data/`, `archive/` and `docs/` out of the repo; `archive/` and `data/` can hold LIGO-internal O3 data. Only the `jhon_rod` and `lying_figure_red` examples are shared, and the synthetic sounds `ode_to_joy` and `drums` (without their outputs). The `configs/gw170817_portrait*.yaml` files point to an ignored image (`images/portrait_test.png`), so they fail on a clone without it.

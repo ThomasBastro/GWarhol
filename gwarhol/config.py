@@ -42,12 +42,37 @@ MODELLED = {"dt": 0.03125, "piece_px": 8, "max_duration": 1.0, "contours": "auto
             "tile_stretch": 3.0, "followup": 50, "blend_px": 2.5, "gamma": 1.5, "growth_steps": 6}
 
 
+# A sound instead of an image in modelled mode (see _audio); AUDIO_FMAX: 0.45 of approximant.FS, where the templates are cut.
+AUDIO, AUDIO_FMAX = {"start": 0.0, "duration": None, "transpose": 0.0, "attacks": 8.0, "loudness": "none"}, 921.6
+
 # Files a run can write, by command; all of them unless switched off (outputs: {name: false}, or --skip name). run.json always is.
 OUTPUTS = {"structure": ("output", "animation", "permutations", "channels", "source", "target", "summary"),
            "video": ("video", "side_by_side"),
            "unmodelled": ("output", "output_all", "channels", "control", "target", "summary", "reconstruction", "growth", "pieces"),
            "modelled": ("output", "output_all", "channels", "control", "target", "summary", "reconstruction", "growth", "quality", "templates",
                         "bank", "waveforms", "match", "timeline", "fits", "chisq", "qq", "sound")}
+
+
+def _audio(c):
+    """The options of a sound given instead of an image (input.audio, gwarhol/audio.py), checked. start, duration (s): the part used (duration
+    null: to the end); transpose (semitones, 0 to 3 octaves down): how far the sound is moved to enter the detectors' band, undone in the sounds written;
+    attacks: most attacks (drums, consonants) kept per second of sound, 0: none;
+    loudness: what of the sound's own loudness is given to the data, and to the control: none, overall (one level for all frequencies, in time) or
+    partials (that of every partial and attack)."""
+    i = c["input"]
+    if set(i) - {"audio", *AUDIO}:
+        raise ValueError(f"input.audio goes with {', '.join(AUDIO)} only, not {sorted(set(i) - {'audio', *AUDIO})}")
+    i.update({k: v if v is None or k == "loudness" else float(v) for k, v in {**AUDIO, **i}.items() if k != "audio"})
+    if i["loudness"] not in ("none", "overall", "partials"):
+        raise ValueError(f"unknown input.loudness {i['loudness']}: none, overall or partials")
+    if i["start"] < 0 or (i["duration"] is not None and i["duration"] <= 0):
+        raise ValueError("input.start must be 0 or more, input.duration more than 0")
+    if i["attacks"] is None or i["attacks"] < 0:
+        raise ValueError("input.attacks must be 0 or more")
+    if i["transpose"] not in (0, -12, -24, -36):
+        raise ValueError("input.transpose must be 0, -12, -24 or -36: whole octaves down, the only ones undone without moving the attacks")
+    if c["transform"]["frange"][1] > AUDIO_FMAX:
+        raise ValueError(f"with input.audio the templates stop at {AUDIO_FMAX:g} Hz: lower transform.frange, and transpose the sound down")
 
 
 def _video(c, needs):
@@ -81,6 +106,8 @@ def load_config(path, command=None):
         needs = "video"
     if command not in (None, needs):
         raise ValueError(f"run GWarhol {needs}" + (" (input.video is a clip)" if needs == "video" else f": its mode is {r['mode']}"))
+    if "audio" in (c.get("input") or {}) and needs != "modelled":
+        raise ValueError("input.audio needs rearrange.mode: modelled")
     on = c.get("outputs") or {}
     if set(on) - set(OUTPUTS[needs]) or not all(isinstance(v, bool) for v in on.values()):
         raise ValueError(f"outputs takes true or false for: {', '.join(OUTPUTS[needs])}")
@@ -112,6 +139,8 @@ def load_config(path, command=None):
         return _video(c, needs)
     n = t["pixels"]
     if r["mode"] == "modelled":
+        if "audio" in (c.get("input") or {}):
+            _audio(c)
         t["q"] = 0.0 if t.get("q", "auto") == "auto" else float(t["q"])     # 0: adapted to each piece
         # the span is searched, not shown: any length
         r["modelled"] = {**MODELLED, **r.get("modelled", {})}

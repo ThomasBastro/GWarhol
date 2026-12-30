@@ -1,0 +1,25 @@
+# Example drums, modelled mode with a sound: the attacks, vertical lines cut into short pieces, are most of the templates.
+# To hear the templates before the search: --dry-run templates
+name: drums
+input:
+  audio: examples/drums/input.wav    # any format ffmpeg reads (wav, mp3, ...); written by make_input.py
+  start: 0                     # s
+  duration: null               # s | null: to the end
+  transpose: -24               # semitones (0, -12, -24 or -36), to bring the sound into the detectors' band; undone in the sounds written
+  attacks: 8                   # most attacks (drums, consonants) kept per second of sound; 0: none
+output_dir: examples/drums/output_modelled
+data:
+  detectors: [H1, L1, V1]
+  source: event
+  event_gps: 1187008882.43     # GW170817 merger (GWTC-1)
+  window: [-1800, 1800]
+transform:
+  q: auto
+  frange: [35, 900]            # Hz, of the templates: 920 at most
+  pixels: 128                  # rows
+rearrange:
+  mode: modelled
+  modelled:
+    dt: 0.03125                # s per column
+    piece_px: 8                # templates of 0.25 s at most
+    gamma: 3                   # darker noise than for an image (1.5): the attacks stand out better
