@@ -454,6 +454,10 @@ def main(cfg, stop=None):
     from gwarhol.data import span
     from gwarhol.image import load_target
     i = cfg["input"]
+    if "audio" in i:                                                  # a sound instead of an image
+        from gwarhol import audio
+        audio.dry_run(cfg, stop) if stop else audio.run(cfg)
+        return
     tgt = load_target(i["image"], i["kind"], cfg["transform"]["pixels"], i.get("fill", "white"), i.get("crop"))
     if stop:
         dry_run(cfg, tgt, stop)

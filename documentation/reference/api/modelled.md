@@ -5,4 +5,5 @@
 
 ::: gwarhol.modelled
 ::: gwarhol.approximant
+::: gwarhol.audio
 ::: gwarhol.modelled_figures

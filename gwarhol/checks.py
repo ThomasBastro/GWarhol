@@ -823,6 +823,143 @@ def check_dry_run():
     assert CliRunner().invoke(app, ["modelled", tmp, "--dry-run", "nope"]).exit_code == 2
 
 
+def check_audio():
+    """A gliding note with two harmonics, an octave above the band's use: exactly its three partials are followed (within 1 %), and the resynthesis from
+    the templates alone, moved back up, has the sound's spectrogram. No strain is read; bad options are refused."""
+    from unittest import mock
+    from scipy.io import wavfile
+    from gwarhol import audio
+    from gwarhol.config import load_config
+    out, t = tempfile.mkdtemp(), np.arange(3 * 22050) / 22050
+    f = 300 * 2 ** (t / 6)                                            # half an octave in 3 s
+    x = sum(np.sin(2 * np.pi * k * np.cumsum(f) / 22050) / k for k in (1, 2, 3))
+    wavfile.write(out + "/in.wav", 22050, (x / np.abs(x).max() * 30000).astype(np.int16))
+    text = open("examples/ode_to_joy/config_audio.yaml").read().replace("examples/ode_to_joy/output_modelled", out + "/o")
+    tmp = _yaml(out + "/c.yaml", text.replace("examples/ode_to_joy/input.wav", out + "/in.wav").replace("transpose: 0 ", "transpose: -12 "))
+    cfg = load_config(tmp, "modelled")
+    m = {**cfg["rearrange"]["modelled"], "rows": 128 / np.log(9)}
+    parts, _ = audio.partials(audio.load(out + "/in.wav"), m, [100, 900], 0.5)
+    assert len(parts) == 3, len(parts)
+    for k, (s, g, _) in enumerate(sorted(parts, key=lambda p: p[1].mean()), 1):
+        ok = (s > 0.1) & (s < 2.9)
+        assert np.abs(g[ok] / (0.5 * k * 300 * 2 ** (s[ok] / 6)) - 1).max() < 0.01, k
+    with mock.patch("gwarhol.data.strain") as read, mock.patch("gwarhol.data.valid_segments") as ask:
+        score = audio.dry_run(cfg, "templates")
+        assert not (read.called or ask.called)
+    assert score[0] > 0.9 and score[1] < 0.7, score
+    assert sorted(os.listdir(out + "/o/dry_run")) == ["bank.hdf", "match.png", "partials.png", "resynthesis.wav", "source.wav", "waveforms.png"]
+    for good, bad in (("start: 0 ", "kind: drawing\n  start: 0 "), ("start: 0 ", "start: -1 "), ("transpose: 0 ", "transpose: -7 "), ("start: 0 ", "loudness: loud\n  start: 0 ")):
+        assert text.count(good) == 1
+        _yaml(tmp, text.replace(good, bad))
+        try:
+            load_config(tmp)
+        except ValueError:
+            continue
+        raise AssertionError("bad audio option accepted")
+
+
+def check_audio_attacks():
+    """Two clicks over a steady tone: two attacks, at their times (within 10 ms), none in the tone. Rebuilt from their templates an octave lower, they
+    are clicks again, at the same times, and hold frequencies of the original band."""
+    from gwarhol import audio
+    from gwarhol.config import MODELLED
+    from gwarhol.modelled import cut
+    t, when, fr = np.arange(3 * audio.RATE) / audio.RATE, (0.9, 2.1), [100, 900]
+    x = 0.3 * np.sin(2 * np.pi * 440 * t) * np.minimum(1, np.minimum(t, 3 - t) / 0.3)
+    noise = np.random.default_rng(0).normal(size=int(0.02 * audio.RATE))
+    for s in when:
+        x[int(s * audio.RATE):][:len(noise)] += noise
+    m = {**MODELLED, "rows": 128 / np.log(9)}
+    lines = audio.attacks(x, m, fr, 0.5, 8)
+    times = sorted({p[0][0] for p in lines})
+    assert all(audio.is_attack(p) for p in lines) and len(times) == 2 and np.allclose(times, np.array(when) + 0.01, atol=0.01), times
+    y = audio.resynthesis(audio.template_waves(cut(audio.curves(lines, m, fr), m, 128, fr), m, 0.0), lines, 3, 0.5)
+    e = np.add.reduceat(y ** 2, np.arange(0, len(y), audio.RATE // 50))
+    near = np.abs(np.arange(len(e)) / 50 - np.array([[s] for s in when])).min(0) < 0.05
+    assert e[near].sum() > 0.95 * e.sum(), e[near].sum() / e.sum()
+    p, f = np.abs(np.fft.rfft(y)) ** 2, np.fft.rfftfreq(len(y), 1 / audio.RATE)
+    assert p[(f > 180) & (f < 1900)].sum() > 0.95 * p.sum() and p[f > 900].sum() > 0.1 * p.sum()
+    assert np.isclose((y ** 2).sum(), sum((q[2] ** 2).sum() for q in lines), rtol=0.2)
+
+
+def check_audio_mosaic():
+    """White noise holding the template of every piece at SNR 20, each at its own time and phase: the sound rebuilt at these times is the melody, at random times
+    it is not; neighbours along a partial are in phase. Two octaves up, the notes are at 4 times their frequencies, and clicks stay at their times."""
+    from gwarhol import approximant, audio
+    from gwarhol.config import MODELLED
+    from gwarhol.modelled import cut
+    from scipy.signal import hilbert
+    rng, fs, fr = np.random.default_rng(0), approximant.FS, [100, 900]
+    m = {**MODELLED, "rows": 128 / np.log(9)}
+    cfg = {"rearrange": {"modelled": m}, "transform": {"pixels": 128, "frange": fr, "q": 0.0}}
+    t = np.arange(0, 1.5, m["dt"] / 2)
+    parts = [(t, np.full(len(t), 220.0), np.ones(len(t))), (t + 1.5, np.full(len(t), 330.0), np.ones(len(t)))]
+    pieces = cut(audio.curves(parts, m, fr), m, 128, fr)
+    x, kept, gps = rng.normal(size=600 * fs), [], 20.0
+    for c, (nodes, cols) in enumerate(pieces):
+        for i, col in enumerate(cols):
+            tr = approximant.track(nodes, i)
+            h, t0 = approximant.whitened(tr, approximant.tile_q(tr[:, 1], tr, m["dt"], m["rows"], m["tile_stretch"]))
+            k = int(round((gps + t0) * fs))
+            x[k:k + len(h)] += 20 * (hilbert(h) * np.exp(2j * np.pi * rng.uniform())).real
+            kept.append({"curve": c, "lam": float(i), "dlnf": 0.0, "stretch": 1.0, "column": float(col), "gps": gps, "stretch_index": 0})
+            gps += 20
+    y = audio.mosaic(cfg, kept, pieces, [(x, 0.0, fs)], 3.0)
+    ctl = audio.mosaic(cfg, kept, pieces, [(x, 0.0, fs)], 3.0, list(rng.uniform(480, 580, len(kept))))
+    def share(v, f0, a, b):                                            # of the energy in [a, b] s, within 10 Hz of f0
+        p, f = np.abs(np.fft.rfft(v[int(a * fs):int(b * fs)])) ** 2, np.fft.rfftfreq(int(b * fs) - int(a * fs), 1 / fs)
+        return p[np.abs(f - f0) < 10].sum() / p.sum()
+    good, bad = ([share(v, 220, 0.2, 1.3), share(v, 330, 1.7, 2.8)] for v in (y, ctl))
+    assert min(good) > 0.7 and max(bad) < 0.3, (good, bad)
+    e = np.abs(hilbert(audio.band(y, 200 * 8, 240 * 8)))[int(0.3 * fs):int(1.2 * fs)]       # band: made for RATE = 8 fs
+    assert e.min() > 0.4 * e.max(), (e.min(), e.max())
+    y4 = audio.mosaic(cfg, kept, pieces, [(x, 0.0, fs)], 3.0, up=4)
+    assert len(y4) == 4 * len(y)
+    for f0, a in ((880, 0.2), (1320, 1.7)):
+        p = np.abs(np.fft.rfft(y4[int(a * 4 * fs):int((a + 1.1) * 4 * fs)])) ** 2
+        f = np.arange(len(p)) / 1.1
+        assert p[np.abs(f - f0) < 40].sum() > 0.7 * p.sum(), (f0, f[p.argmax()])
+    when, rows = (0.5, 1.03, 2.21), np.exp(np.linspace(np.log(150), np.log(850), 100))
+    pieces = cut(audio.curves([(np.full(100, s), rows, np.ones(100)) for s in when], m, fr), m, 128, fr)
+    x, kept = rng.normal(size=60 * fs), []
+    for c, (s, (nodes, cols)) in enumerate(zip(when, pieces)):         # one click, all its pieces at one time
+        x[(10 + 15 * c) * fs] += 60
+        kept += [{"curve": c, "lam": float(i), "dlnf": 0.0, "stretch": 1.0, "column": float(k), "gps": 10.0 + 15 * c, "stretch_index": 0} for i, k in enumerate(cols)]
+    for up in (1, 4):
+        z = np.abs(hilbert(audio.mosaic(cfg, kept, pieces, [(x, 0.0, fs)], 3.0, up=up)))
+        for s in when:
+            a = int((s - 0.2) * up * fs)
+            assert abs((a + z[a:a + int(0.4 * up * fs)].argmax()) / (up * fs) - s) < 0.005, (up, s, z[a:a + int(0.4 * up * fs)].argmax() / (up * fs) - 0.2)
+
+
+def check_audio_loudness():
+    """loudness: partials: a tone of amplitude 0.3 found in the data comes out at 0.3 (within 25 %), a click of energy 128 within a factor 3, whatever the
+    transposition, and nothing between them."""
+    from gwarhol import approximant, audio
+    from gwarhol.config import MODELLED
+    from gwarhol.modelled import cut
+    from scipy.signal import hilbert
+    rng, fs, n, fr = np.random.default_rng(0), approximant.FS, 128, [100, 900]
+    m = {**MODELLED, "rows": n / np.log(9)}
+    cfg = {"rearrange": {"modelled": m}, "transform": {"pixels": n, "frange": fr, "q": 0.0}}
+    t = np.arange(0, 1, m["dt"] / 2)
+    parts = [(t, np.full(len(t), 300.0), np.full(len(t), 0.3)), (np.full(n, 1.7), 100 * np.exp((np.arange(n) + 0.5) / m["rows"]), np.ones(n))]
+    x, kept, gps, pieces = rng.normal(size=300 * fs), [], 20.0, cut(audio.curves(parts, m, fr), m, n, fr)
+    for c, (nodes, cols) in enumerate(pieces):
+        for i, col in enumerate(cols):
+            tr = approximant.track(nodes, i)
+            h, t0 = approximant.whitened(tr, approximant.tile_q(tr[:, 1], tr, m["dt"], m["rows"], m["tile_stretch"]))
+            k = int(round((gps + t0) * fs))
+            x[k:k + len(h)] += 60 * h
+            kept.append({"curve": c, "lam": float(i), "dlnf": 0.0, "stretch": 1.0, "column": float(col), "gps": gps, "stretch_index": 0})
+            gps += 6
+    for up in (1, 4):
+        y, r = audio.mosaic(cfg, kept, pieces, [(x, 0.0, fs)], 2.0, up=up, parts=parts), fs * up
+        tone, click = np.median(np.abs(hilbert(y))[int(0.3 * r):int(0.7 * r)]), (y[int(1.6 * r):int(1.8 * r)] ** 2).sum() * audio.RATE / r
+        assert abs(tone / 0.3 - 1) < 0.25 and n / 3 < click < 3 * n, (up, tone, click)
+        assert np.abs(y[int(1.2 * r):int(1.5 * r)]).max() < 1e-3, up
+
+
 def check_modelled_config():
     """Defaults filled in, any window length accepted, a misspelt option or contours refused."""
     from gwarhol.config import load_config

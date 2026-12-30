@@ -64,6 +64,7 @@ nav:
       - Options: modelled/options.md
       - Dry runs: modelled/dry-runs.md
       - Outputs: modelled/outputs.md
+      - A sound as the input: modelled/audio.md
       - Many images at once: modelled/batch.md
   - Examples:
       - Gallery: gallery.md

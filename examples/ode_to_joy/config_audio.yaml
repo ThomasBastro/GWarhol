@@ -1,0 +1,25 @@
+# Example ode_to_joy, modelled mode with a sound: its partials (fundamental and harmonics), cut into short pieces, are the templates.
+# To hear the templates before the search: --dry-run templates
+name: ode_to_joy
+input:
+  audio: examples/ode_to_joy/input.wav    # any format ffmpeg reads (wav, mp3, ...); written by make_input.py
+  start: 0                     # s
+  duration: null               # s | null: to the end
+  transpose: 0                 # semitones (0, -12, -24 or -36), to bring the sound into the detectors' band; undone in the sounds written
+  attacks: 0                   # attacks kept per second of sound; here they change little and take 4 times more templates
+output_dir: examples/ode_to_joy/output_modelled
+data:
+  detectors: [H1, L1, V1]
+  source: event
+  event_gps: 1187008882.43     # GW170817 merger (GWTC-1)
+  window: [-1800, 1800]
+transform:
+  q: auto
+  frange: [100, 900]           # Hz, of the templates: 920 at most
+  pixels: 128                  # rows
+rearrange:
+  mode: modelled
+  modelled:
+    dt: 0.03125                # s per column
+    piece_px: 8                # templates of 0.25 s at most
+    gamma: 3                   # darker noise than for an image (1.5): the melody stands out better, the control does not change
