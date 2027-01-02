@@ -10,6 +10,7 @@
 | `gwarhol/rearrange.py` | the structures pipeline, with `qtransform.py`, `structures.py`, `solve.py`, `report.py` and `animate.py` |
 | `gwarhol/series.py` | the unmodelled mode, which reuses the helpers of the modelled pipeline without changing them |
 | `gwarhol/modelled.py` | the modelled pipeline, with `approximant.py` and `modelled_figures.py` |
+| `gwarhol/video.py` | the clips, with `dynamic.py` for the contours chosen frame by frame and `layers.py` for the subject and the scenery searched apart |
 | `gwarhol/checks.py` | the self-checks |
 | `examples/` | the configs of the examples and their tracked outputs |
 | `documentation/`, `mkdocs.yml` | this site |

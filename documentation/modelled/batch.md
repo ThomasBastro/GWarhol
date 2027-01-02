@@ -19,6 +19,7 @@ if __name__ == "__main__":
 - Every image takes the options of the config; its `input.image` is not used.
 - Each is written to `output_dir/<file name without extension>/`, with all the outputs that are on. Two files with the same name overwrite
   each other.
+- `main_batch(cfg, paths, curves)` takes the lines of every image as given instead of looking for them.
 - The triggers of an image are those it would have alone.
 - Images without a contour are skipped, and their paths returned.
 

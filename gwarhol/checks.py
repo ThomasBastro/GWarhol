@@ -967,7 +967,7 @@ def check_modelled_config():
     c = load_config("examples/jhon_rod/config_modelled.yaml")
     assert c["rearrange"]["modelled"]["chisq_bins"] == 4 and c["data"]["window"] == [-1800.0, 1800.0]
     p = os.path.join(TMP, "gwarhol_modelled.yaml")
-    for bad in (text.replace("piece_px", "piece_pix"), text + "    contours: outline\n"):
+    for bad in (text.replace("piece_px", "piece_pix"), text + "    contours: outline\n", text + "    contours: dynamic\n"):       # dynamic: clips only
         open(p, "w").write(bad)
         try:
             load_config(p)
@@ -1035,7 +1035,7 @@ def check_video_config():
     p = os.path.join(TMP, "gwarhol_video.yaml")
     open(p, "w").write(text)
     c = load_config(p, "video")
-    assert c["video"] == {"fps": 15.0, "max_seconds": 20.0, "keep_px": 1.5, "searches": 2.0} and c["outputs"] == {"video": True, "side_by_side": True}, c
+    assert c["video"] == {"fps": 15.0, "max_seconds": 20.0, "keep_px": 1.5, "searches": 2.0, "only": None} and c["outputs"] == {"video": True, "side_by_side": True, "contours": True}, c
     m = open("examples/jhon_rod/config_modelled.yaml").read().replace("  image: examples/jhon_rod/input.png", "  video: clip.mp4")
     open(p, "w").write(m)
     c = load_config(p, "video")
@@ -1169,6 +1169,231 @@ def check_video_batch():
     calls.clear()
     with mock.patch("gwarhol.modelled.main_batch", lambda c, i: main_batch(c, i, None)):
         assert video._batch(cfg, files, [0, 1, 2, 3, 4], tmp + "/work", tmp) == [] and calls == [[2]], calls
+
+
+def check_dynamic_smooth():
+    """The method of every frame: subject by default, even when silhouette is a little better; silhouette when it is clearly better for
+    several frames; no change for one frame, whichever way; an empty clip has none."""
+    from gwarhol.dynamic import smooth
+    row = lambda s, l: {"subject": s, "silhouette": l}
+    assert smooth([row(0.9, 0.95)] * 20) == ["subject"] * 20 and smooth([]) == []
+    assert smooth([row(0.5, 0.9)] * 5) == ["silhouette"] * 5
+    a, b = row(0.6, 0.4), row(0.5, 0.95)
+    assert smooth([a] * 5 + [b] * 6 + [a] * 5) == ["subject"] * 5 + ["silhouette"] * 6 + ["subject"] * 5
+    assert smooth([a] * 5 + [b] + [a] * 5) == ["subject"] * 11 and smooth([b] * 5 + [row(0.6, 0.6)] + [b] * 5) == ["silhouette"] * 11
+
+
+def check_dynamic_subject():
+    """contours: subject keeps every line of the subject, then the strongest lines of the scenery within scenery_px in all; without a
+    subject, the scenery alone."""
+    from gwarhol.config import MODELLED
+    from gwarhol.dynamic import length, subject_curves
+    edge, sal = np.zeros((512, 512)), np.zeros((512, 512))
+    edge[100:103, 100:200] = 0.7                                      # the subject's line: 25 px of the output
+    edge[300:303, 50:450], edge[400:403, 50:450] = 1.0, 0.8           # the scenery's: 100 px each, the first one stronger
+    sal[60:140, 60:240] = 1
+    rows = lambda c: sorted(round(float(x[:, 0].mean())) for x, _ in c)
+    got = {px: subject_curves(edge, sal, 128, {**MODELLED, "scenery_px": px}) for px in (10, 150, 450)}
+    assert [rows(got[px]) for px in (10, 150, 450)] == [[102], [52, 102], [27, 52, 102]], {k: rows(v) for k, v in got.items()}
+    assert sum(length(c) for c, _ in got[150]) <= 150
+    assert rows(subject_curves(edge, 0 * sal, 128, {**MODELLED, "scenery_px": 110})) == [52]
+
+
+def check_dynamic_scores():
+    """The borders of a dark square score near 1; a line through it, or none, near 0. Subtitles are found, without a larger mark on the same
+    baseline, and following them instead of the square scores less; their lines, and the parts of lines over them, are taken out. Alone in
+    the image the text is what to draw."""
+    from PIL import Image, ImageDraw, ImageFont
+    from gwarhol.dynamic import outside, scores, subtitles, text_mask
+    side = lambda a, b, n=60: np.c_[np.linspace(a[0], b[0], n), np.linspace(a[1], b[1], n)]
+    box = lambda r0, r1, c0, c1: [(np.concatenate([side((r0, c0), (r0, c1)), side((r0, c1), (r1, c1)), side((r1, c1), (r1, c0)), side((r1, c0), (r0, c0))]), True)]
+    im = Image.new("L", (512, 512), 0)
+    ImageDraw.Draw(im).text((130, 440), "FOUL TARNISHED IN SEARCH", 255, ImageFont.load_default(20))
+    text = np.asarray(im, float) / 255
+    mask = text_mask(text)
+    r, c = np.nonzero(text > 0.5)
+    assert mask[r, c].mean() > 0.95 and mask[:400].sum() == 0 and not text_mask(np.random.default_rng(0).uniform(0, 0.2, (512, 512))).any()
+    big = text.copy()
+    big[r.max() - 60:r.max() + 1, 470:490] = 1                        # 61 px high: no letter
+    assert not text_mask(big)[:, 470:490].any() and text_mask(big)[r, c].mean() > 0.95
+    grey = np.full((512, 512), 0.6)
+    grey[120:320, 160:360] = 0.1
+    grey = np.maximum(grey, text)
+    edge = np.zeros((512, 512))                                       # what DexiNed would give: the square and the text
+    edge[118:322, 158:362] = 1; edge[122:318, 162:358] = 0
+    edge[text > 0.3] = 1
+    n = 128
+    square, words = box(n - 1 - 80, n - 1 - 30, 40, 90), box(n - 1 - 115, n - 1 - 110, 32, 96)
+    curves = {"square": square, "across": [(side((72, 20), (72, 110)), False)], "text": words, "none": []}
+    big, none = np.repeat(grey[None], 3, 0), np.zeros((512, 512), bool)
+    over = subtitles(big, edge)
+    assert over[r, c].mean() > 0.95
+    x = scores(big, edge, np.zeros((512, 512)), curves, n, over)
+    assert x["square"] > 0.9 and x["across"] < 0.2 and x["text"] < 0.2 and x["none"] == 0, x
+    x2 = scores(np.repeat(grey[None], 3, 0), edge, np.zeros((512, 512)), {"square": [(2 * c + 0.5, z) for c, z in square]}, 256, over)
+    assert abs(x2["square"] - x["square"]) < 0.02, (x, x2)             # whatever the output's size
+    m = {"min_curve": 5}
+    down = side((60, 60), (2, 60))                                    # crosses the text
+    kept = outside([*words, *square, (down, False)], over, n, m)
+    assert len(kept) == 3 and kept[0][1] and len(kept[0][0]) == len(square[0][0]) and len(kept[1][0]) + len(kept[2][0]) < len(down), [len(c) for c, _ in kept]
+    assert outside(words, none, n, m) is words
+    alone = np.repeat(text[None], 3, 0), np.where(text > 0.3, 1.0, 0.0)
+    assert not subtitles(*alone).any()
+    title = scores(*alone, np.zeros((512, 512)), {"text": words}, n, none)
+    assert title["text"] > 0.2, title
+
+
+def check_video_dynamic():
+    """contours: dynamic: the choice is made over the whole clip from the measures in the partial folder, a method without lines gives way
+    to the other; every batch gets the chosen lines, and run.json's rows the method and both scores."""
+    import json, tempfile
+    from unittest import mock
+    from PIL import Image
+    from gwarhol import dynamic, video
+    tmp, seen = tempfile.mkdtemp(), []
+    cfg, pngs = _clip("modelled", tmp)
+    cfg["rearrange"]["modelled"]["contours"] = "dynamic"
+    os.makedirs(tmp + "/in"); os.makedirs(tmp + "/work")
+    files, line = pngs(None, 15, tmp + "/in"), lambda x: [[[[x, 1.0], [x, 9.0]], False]]
+    for k in range(5):                                                # frame 5: the subject has no line
+        json.dump({"scores": {"subject": 0.6, "silhouette": 0.7}, "curves": {"subject": line(k) if k < 4 else [], "silhouette": line(50 + k)}},
+                  open(dynamic._path(tmp + "/work", k), "w"))
+    chosen = dynamic.choose(cfg, files, tmp + "/work")
+    assert [c["contours"] for c in chosen] == ["subject"] * 4 + ["silhouette"], chosen
+
+    def main_batch(c, images, curves):
+        for p, x in zip(images, curves):
+            k = int(os.path.basename(p)[:5])
+            seen.append((k, x[0][0][0, 0]))
+            os.makedirs(f"{c['output_dir']}/{k:05d}")
+            Image.new("RGB", (8, 8)).save(f"{c['output_dir']}/{k:05d}/output.png")
+            json.dump({"triggers": [0], "score": [0.5, 0], "sources": {}}, open(f"{c['output_dir']}/{k:05d}/run.json", "w"))
+
+    with mock.patch("gwarhol.modelled.main_batch", main_batch):
+        assert video._batch(cfg, files, [1, 4], tmp + "/work", tmp, chosen) == []
+    assert seen == [(2, 1.0), (5, 54.0)], seen
+    assert json.load(open(tmp + "/work/00005.json"))["row"] == {"frame": 5, "pieces": 1, "score": 0.5, **chosen[4]}
+    dynamic.sheet(cfg, files, tmp + "/work", chosen, tmp + "/contours.png")
+    assert os.path.getsize(tmp + "/contours.png") > 10000
+
+
+def check_video_only():
+    """video.only: the frames of a part are made with the choices of the whole clip, written apart and kept; the whole clip then searches
+    the others only, and gives the images of a run in one go."""
+    import copy, glob, json, tempfile
+    from unittest import mock
+    from PIL import Image
+    from gwarhol import video
+    from gwarhol.config import load_config
+    tmp, asked = tempfile.mkdtemp(), []
+    cfg, pngs = _clip("modelled", tmp)
+    cfg["video"].update(fps=1.0, searches=1.0)
+
+    class Pool:                                                       # the searches here, not in processes
+        def __init__(self, *a): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def shutdown(self, **k): pass
+        def submit(self, f, *a):
+            from concurrent.futures import Future
+            j = Future(); j.set_result(f(*a)); return j
+
+    def batch(c, files, ks, work, t, chosen):
+        asked.extend(ks)
+        for k in ks:
+            video._save(work, k, Image.new("RGB", (8, 8), (40 * k, 0, 0)), {"pieces": k, "score": 0.1 * k}, {"H1": "test"})
+        return []
+
+    def go(out, only):
+        shown, c = [], copy.deepcopy({**cfg, "output_dir": out, "video": {**cfg["video"], "only": only}})
+        with mock.patch.multiple(video, duration=lambda p: 5.0, frames=pngs, _batch=batch,
+                                 encode=lambda d, fps, o: shown.append([np.asarray(Image.open(f)) for f in sorted(glob.glob(d + "/*.png"))])), \
+             mock.patch("concurrent.futures.ProcessPoolExecutor", Pool):
+            video.main(c)
+        return shown
+    once = go(tmp + "/once", None); asked.clear()
+    part = go(tmp + "/out", [1.0, 3.0])
+    assert asked == [1, 2] and len(part[0]) == 2 and np.array_equal(part[0][0], once[0][1]), asked
+    assert glob.glob(tmp + "/out/partial_*/00002.json") and not os.path.exists(tmp + "/out/run.json")
+    assert [r["frame"] for r in json.load(open(tmp + "/out/run_1-3s.json"))["frames"]] == [2, 3]
+    whole = go(tmp + "/out", None)
+    assert sorted(asked) == [0, 1, 2, 3, 4] and all(np.array_equal(a, b) for x, y in zip(once, whole) for a, b in zip(x, y)), asked
+    assert not glob.glob(tmp + "/out/partial_*") and os.path.exists(tmp + "/out/run_1-3s.json")
+    for mode, bad in (("modelled", "[3, 1]"), ("series", "[1, 3]")):
+        text = open(f"examples/jhon_rod/config_{mode}.yaml").read().replace("  image: examples/jhon_rod/input.png", f"  video: {tmp}/clip.mp4")
+        open(tmp + "/bad.yaml", "w").write(text + f"\nvideo:\n  only: {bad}\n")
+        try:
+            load_config(tmp + "/bad.yaml", "video")
+        except ValueError as e:
+            assert "video.only" in str(e), e
+        else:
+            raise AssertionError((mode, bad))
+
+
+def check_layers_shots():
+    """layers.shots: one box and one window per shot, a small subject brought closer, one odd mask without effect; no box without a clear
+    subject or when it fills the frame."""
+    import numpy as np
+    from gwarhol import layers
+    thumb = lambda s: np.random.default_rng(s).random(layers.THUMB ** 2).tolist()
+    look = lambda s, box, area=0.05: {"thumb": thumb(s), "area": area, "share": 0.9, "box": box}
+    small, half = [0.45, 0.45, 0.55, 0.65], [0.3, 0.2, 0.7, 0.8]
+    looks = [look(1, small)] * 9 + [look(1, [0.0, 0.9, 0.1, 1.0])] + [look(2, half)] * 3 + [look(3, half, 0.001)] * 3 + [look(4, [0, 0, 1, 1])] * 3
+    s = layers.shots(looks)
+    assert len(s) == len(looks) and all(x == s[0] for x in s[:10]) and all(x == s[10] for x in s[10:13]) and s[13:] == [None] * 6, s
+    assert layers.shots(looks, 4) == s[:10] + [None] * 9                # a shot of 3 frames is too brief
+    side = lambda x: x[2] - x[0]
+    tall = layers.shots([look(5, [0.3, 0.1, 0.7, 0.9])] * 3)[0]        # room for less than AROUND: a smaller margin, not no box
+    assert tall and abs(side(tall["box"]) - layers.LARGE) < 1e-6, tall
+    assert side(s[0]["window"]) < 0.5 and abs(side(s[0]["box"]) - layers.SMALL) < 1e-6, s[0]
+    assert np.allclose(s[10]["window"], [0, 0, 1, 1]) and abs(side(s[10]["box"]) - 0.75) < 1e-6, s[10]
+    for x in (s[0], s[10]):
+        assert min(x["window"] + x["box"]) >= -1e-9 and max(x["window"] + x["box"]) <= 1 + 1e-9, x
+
+
+def check_layers_assemble():
+    """layers.assemble: the inset lies in its box, row 0 at the bottom, over the dimmed scenery; without one, or where its lines are far,
+    the scenery alone; placed puts a curve where the inset's pixels go."""
+    import numpy as np
+    from gwarhol import layers
+    n, box = 64, [0.5, 0.0, 1.0, 0.5]                                  # the upper right quarter
+    ones, line = np.ones((3, n, n)), lambda c: [(np.c_[np.full(20, c), np.linspace(10, 50, 20)], False)]
+    assert np.allclose(layers.placed(line(31.5), box, n, 2 * n)[0][0][0], [95.5, 74.0])
+    x = layers.assemble(ones, ones, line(31.5), line(5), box, n, 0.5, 4.0)
+    assert x.shape == (3, 2 * n, 2 * n) and x[0, 95, 95] > 0.99 and np.allclose(x[:, :60], 0.5) and np.allclose(x[:, :, :60], 0.5), x[0, 95, 95]
+    assert np.allclose(layers.assemble(None, ones, [], line(5), box, n, 0.5, 4.0), 0.5)
+    assert layers.assemble(ones, None, line(31.5), [], box, n, 0.5, 4.0)[0, 95, 95] > 0.99
+
+
+def check_video_layers():
+    """contours: layers: a frame of a shot with a subject gets two searches, the scenery's and the inset's, and one finished image; the
+    others get one, with the lines of dynamic."""
+    import json, tempfile
+    from unittest import mock
+    from PIL import Image
+    from gwarhol import dynamic, video
+    tmp, seen = tempfile.mkdtemp(), []
+    cfg, pngs = _clip("modelled", tmp)
+    cfg["rearrange"]["modelled"]["contours"] = "layers"
+    os.makedirs(tmp + "/in"); os.makedirs(tmp + "/work")
+    files, line = pngs(None, 15, tmp + "/in"), lambda x: [[[[x, 1.0], [x, 9.0]], False]]
+    json.dump({"curves": {"subject": line(1), "inset": line(2), "scenery": line(3)}}, open(dynamic._path(tmp + "/work", 0), "w"))
+    json.dump({"curves": {"subject": line(4)}}, open(dynamic._path(tmp + "/work", 1), "w"))
+    chosen = [{"contours": "layers", "box": [0.2, 0.2, 0.8, 0.8], "window": [0, 0, 1, 1]}, {"contours": "subject"}]
+
+    def main_batch(c, images, curves):
+        for p, x in zip(images, curves):
+            name = os.path.splitext(os.path.basename(p))[0]
+            seen.append((name, x[0][0][0, 0]))
+            os.makedirs(f"{c['output_dir']}/{name}")
+            Image.new("RGB", (8, 8), "white").save(f"{c['output_dir']}/{name}/output.png")
+            json.dump({"triggers": [0], "score": [0.5, 0], "sources": {}}, open(f"{c['output_dir']}/{name}/run.json", "w"))
+
+    with mock.patch("gwarhol.modelled.main_batch", main_batch):
+        assert video._batch(cfg, files, [0, 1], tmp + "/work", tmp, chosen) == []
+    assert sorted(seen) == [("00002", 4.0), ("inset_00001", 2.0), ("view_00001", 3.0)], seen
+    row = json.load(open(tmp + "/work/00001.json"))["row"]
+    assert row["pieces"] == 2 and row["score"] == 0.5 and row["contours"] == "layers" and row["box"] == chosen[0]["box"], row
 
 
 def check_series_node_tracks():

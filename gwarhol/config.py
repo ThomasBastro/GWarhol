@@ -26,11 +26,13 @@ UNMODELLED = {"dt": 0.03125, "piece_px": 8, "max_duration": 1.0, "contours": "au
 # GWarhol video (gwarhol/video.py), an unmodelled or modelled config with input.video: fps: frames taken per second of the clip; max_seconds: longest
 # clip accepted; keep_px (unmodelled only): a piece keeps the previous frame's data when its track lies within this mean distance (px)
 # of the old one; searches (modelled only): searches of 8 frames run at once, each of about one process per detector.
-VIDEO = {"fps": 15.0, "max_seconds": 20.0, "keep_px": 1.5, "searches": 2.0}
+VIDEO = {"fps": 15.0, "max_seconds": 20.0, "keep_px": 1.5, "searches": 2.0, "only": None}
 
 # Modelled mode defaults (gwarhol/modelled.py). dt (s): duration of an image pixel, short so that a template is short and its SNR is
 # gathered in a loud moment; piece_px: length of a contour piece; max_duration (s): longest template allowed; contours: auto (ml for
-# photos, strokes for drawings) | ml | strokes | silhouette (borders between dark and light, for black and white images);
+# photos, strokes for drawings) | ml | strokes | silhouette (borders between dark and light, for black and white images) | subject (the
+# subject's lines, then the strongest of the scenery until all make scenery_px) | dynamic (GWarhol video: subject or silhouette, per frame, gwarhol/dynamic.py)
+# | layers (GWarhol video of photos: the subject and the scenery searched apart, the scenery's brightness times scenery_level, gwarhol/layers.py);
 # max_curves, min_curve (px): lines kept; separation (px between two lines; ml and silhouette); ml only: edge_level (DexiNed
 # probability of an edge), subject_only (lines outside the salient subject dropped: the background); lam_step,
 # shifts_px, stretches: the bank around the pieces; chisq_bins: 0 or 1 = no chi-squared; tile_stretch: with q: auto, most the tiles are
@@ -38,7 +40,7 @@ VIDEO = {"fps": 15.0, "max_seconds": 20.0, "keep_px": 1.5, "searches": 2.0}
 # alone); blend_px: width of the mosaic's seams; gamma: tone curve of the spectrograms (> 1: darker noise); growth_steps: images of growth.gif, each from
 # twice the data of the one before (1: none).
 MODELLED = {"dt": 0.03125, "piece_px": 8, "max_duration": 1.0, "contours": "auto", "max_curves": 60, "min_curve": 5, "edge_level": 0.5, "separation": 2.0,
-            "subject_only": True, "lam_step": 0.5, "shifts_px": [0], "stretches": [1.0], "snr_threshold": 4.5, "chisq_bins": 4,
+            "subject_only": True, "scenery_px": 450.0, "scenery_level": 0.5, "lam_step": 0.5, "shifts_px": [0], "stretches": [1.0], "snr_threshold": 4.5, "chisq_bins": 4,
             "tile_stretch": 3.0, "followup": 50, "blend_px": 2.5, "gamma": 1.5, "growth_steps": 6}
 
 
@@ -47,7 +49,7 @@ AUDIO, AUDIO_FMAX = {"start": 0.0, "duration": None, "transpose": 0.0, "attacks"
 
 # Files a run can write, by command; all of them unless switched off (outputs: {name: false}, or --skip name). run.json always is.
 OUTPUTS = {"structure": ("output", "animation", "permutations", "channels", "source", "target", "summary"),
-           "video": ("video", "side_by_side"),
+           "video": ("video", "side_by_side", "contours"),
            "unmodelled": ("output", "output_all", "channels", "control", "target", "summary", "reconstruction", "growth", "pieces"),
            "modelled": ("output", "output_all", "channels", "control", "target", "summary", "reconstruction", "growth", "quality", "templates",
                         "bank", "waveforms", "match", "timeline", "fits", "chisq", "qq", "sound")}
@@ -81,7 +83,14 @@ def _video(c, needs):
         c["video"] = {**VIDEO, **(c.get("video") or {})}
         if set(c["video"]) != set(VIDEO):
             raise ValueError(f"unknown video options: {sorted(set(c['video']) - set(VIDEO))}")
-        c["video"] = {k: float(x) for k, x in c["video"].items()}
+        only = c["video"].pop("only")
+        c["video"] = {**{k: float(x) for k, x in c["video"].items()}, "only": only}
+        if only is not None:
+            if not isinstance(only, (list, tuple)) or len(only) != 2 or not 0 <= float(only[0]) < float(only[1]):
+                raise ValueError("video.only must be [start, end], in seconds of the clip")
+            if (c.get("rearrange") or {}).get("mode") != "modelled":
+                raise ValueError("video.only needs modelled mode: in unmodelled mode a frame depends on the ones before it")
+            c["video"]["only"] = [float(x) for x in only]
         if c["video"]["searches"] < 1 or c["video"]["searches"] % 1:
             raise ValueError("video.searches must be a whole number, 1 or more")
     return c
@@ -146,8 +155,12 @@ def load_config(path, command=None):
         r["modelled"] = {**MODELLED, **r.get("modelled", {})}
         if set(r["modelled"]) != set(MODELLED):
             raise ValueError(f"unknown modelled options: {sorted(set(r['modelled']) - set(MODELLED))}")
-        if r["modelled"]["contours"] not in ("auto", "ml", "strokes", "silhouette"):
-            raise ValueError(f"unknown contours {r['modelled']['contours']}: auto, ml, strokes or silhouette")
+        if r["modelled"]["contours"] not in ("auto", "ml", "strokes", "silhouette", "subject", "dynamic", "layers"):
+            raise ValueError(f"unknown contours {r['modelled']['contours']}: auto, ml, strokes, silhouette, subject, dynamic or layers")
+        if r["modelled"]["contours"] in ("dynamic", "layers") and needs != "video":
+            raise ValueError(f"contours: {r['modelled']['contours']} works on the frames of a clip: it needs input.video")
+        if r["modelled"]["contours"] == "layers" and c["input"].get("kind") != "photo":
+            raise ValueError("contours: layers needs input.kind: photo")
         if "mdc" in d:
             raise ValueError("modelled mode reads detector strain only (no data.mdc)")
         if d["source"] == "event":

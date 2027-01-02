@@ -32,9 +32,11 @@ All optional. An unknown name is refused.
 | `contours` | `auto` | which lines are searched for, [see below](#which-lines-are-searched-for) |
 | `max_curves` | `60` | most lines kept, strongest first |
 | `min_curve` | `5` | shortest line kept, in pixels |
-| `edge_level` | `0.5` | `ml` only: edge probability of a line. Lower gives more detail |
-| `separation` | `2.0` | `ml` and `silhouette`: least distance between two lines, in pixels |
+| `edge_level` | `0.5` | `ml` and `subject`: edge probability of a line. Lower gives more detail |
+| `separation` | `2.0` | `ml`, `subject` and `silhouette`: least distance between two lines, in pixels |
 | `subject_only` | `true` | `ml` only: drop the lines outside the main subject |
+| `scenery_px` | `450` | `subject` only: lines outside the subject are added, strongest first, until all the lines make this length, in pixels |
+| `scenery_level` | `0.5` | `layers` only: brightness of the scenery, the subject being at 1 |
 
 ### Templates and bank
 
@@ -73,8 +75,11 @@ The number of templates is multiplied by the number of shifts and by the number 
 | `ml` | DexiNed edges, on the U²-Net subject | photos (`auto` with `kind: photo`) |
 | `strokes` | the middle of the bright strokes | line drawings (`auto` with `kind: drawing`) |
 | `silhouette` | the borders between dark and light | filled black and white shapes: silhouettes, logos, shadow plays |
+| `subject` | those of `ml`, then the strongest ones outside the subject, up to `scenery_px` in all | scenes: a small subject, or none that U²-Net finds |
+| `dynamic` | `subject` or `silhouette`, chosen for every frame | clips only, see [Video](../video.md#contours-chosen-frame-by-frame) |
+| `layers` | the main subject and the scenery, searched apart | clips of photos only, see [Video](../video.md#subject-and-scenery-apart) |
 
-`auto` never chooses `silhouette`; ask for it:
+`auto` never chooses `silhouette`, `subject`, `dynamic` nor `layers`; ask for them:
 
 ```yaml
 input:

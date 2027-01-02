@@ -25,8 +25,8 @@ class NoContour(ValueError):
 
 
 def contours(cfg, tgt, maps=None):
-    """Curves of the image as (points (row, col), closed): DexiNed + U^2-Net (background dropped), the borders between dark
-    and light (silhouette), or the skeleton of the strokes.
+    """Curves of the image as (points (row, col), closed): DexiNed + U^2-Net (background dropped; subject: some of it
+    kept, see gwarhol.dynamic), the borders between dark and light (silhouette), or the skeleton of the strokes.
     maps: a dict that receives the networks' maps, if they are used."""
     from skimage.morphology import skeletonize
     m, inp = cfg["rearrange"]["modelled"], cfg["input"]
@@ -34,6 +34,13 @@ def contours(cfg, tgt, maps=None):
     n = tgt.shape[1]
     if how == "ml":
         return feature_curves(inp["image"], inp["kind"], n, inp.get("fill", "white"), m, inp.get("crop"), maps)
+    if how == "subject":
+        from gwarhol.contours import _ml_maps
+        from gwarhol.dynamic import subject_curves
+        edge, sal = _ml_maps(inp["image"], inp["kind"], inp.get("fill", "white"), inp.get("crop"))
+        if maps is not None:
+            maps.update(edge=edge, subject=sal)
+        return subject_curves(edge, sal, n, m)
     if how == "silhouette":
         return silhouette_curves(inp["image"], inp["kind"], n, inp.get("fill", "white"), m, inp.get("crop"))
     return chain(skeletonize(tgt.mean(0) > 0.4), m["max_curves"], m["min_curve"])
@@ -222,11 +229,11 @@ def mosaic(maps, dists, channel, blend, n):
     return out
 
 
-def prepare(cfg, tgt, maps=None):
-    """What the image alone decides -> its curves and their pieces (cut); sets m["rows"], the rows per unit of ln f."""
+def prepare(cfg, tgt, maps=None, curves=None):
+    """What the image alone decides -> its curves (found here unless given) and their pieces (cut); sets m["rows"], the rows per unit of ln f."""
     m, n, fr = cfg["rearrange"]["modelled"], cfg["transform"]["pixels"], cfg["transform"]["frange"]
     m["rows"] = n / np.log(fr[1] / fr[0])
-    curves = contours(cfg, tgt, maps)
+    curves = contours(cfg, tgt, maps) if curves is None else curves
     pieces = cut(curves, m, n, fr)
     if not pieces:
         raise NoContour("no contour found in the image: lower min_curve or try another contours setting")
@@ -428,17 +435,17 @@ def write(cfg, tgt, res):
           f"; likeness {res['likeness'][0]:.2f} (random times {res['likeness'][1]:.2f}); image score {res['score'][0]:.3f} (random times {res['score'][1]:.3f})", flush=True)
 
 
-def main_batch(cfg, images):
+def main_batch(cfg, images, curves=None):
     """Several images (paths) with the options of one config, one search for all of them (scan). Each is written as a run of its own in
-    output_dir/<file name>; -> the images left out, those without a contour."""
+    output_dir/<file name>; curves: those of every image, if already known; -> the images left out, those without a contour."""
     from gwarhol.data import span
     from gwarhol.image import load_target
     i, gps, jobs, empty = cfg["input"], span(cfg["data"]), [], []
-    for path in images:
+    for k, path in enumerate(images):
         c = {**cfg, "input": {**i, "image": path}, "output_dir": os.path.join(cfg["output_dir"], os.path.splitext(os.path.basename(path))[0])}
         tgt = load_target(path, i["kind"], cfg["transform"]["pixels"], i.get("fill", "white"), i.get("crop"))
         try:
-            jobs.append((c, tgt, prepare(c, tgt)[1]))
+            jobs.append((c, tgt, prepare(c, tgt, curves=curves and curves[k])[1]))
         except NoContour:
             empty.append(path)
     if jobs:

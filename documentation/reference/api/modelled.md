@@ -6,4 +6,7 @@
 ::: gwarhol.modelled
 ::: gwarhol.approximant
 ::: gwarhol.audio
+::: gwarhol.dynamic
+
+::: gwarhol.layers
 ::: gwarhol.modelled_figures

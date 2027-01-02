@@ -3,7 +3,8 @@ frames, and a piece that barely moves keeps its data from one frame to the next 
 mode: BATCH frames per search, video.searches searches at once. Frames in and videos out through ffmpeg.
 
 Every finished frame is kept in output_dir/partial_<settings> until the videos are written: the same command run again after an
-interruption goes on from there, and gives the video an uninterrupted run would have given."""
+interruption goes on from there, and gives the video an uninterrupted run would have given. With video.only, a part of the clip is made
+as it will be in the whole one, and its frames are kept for the run without this option."""
 import hashlib
 import json
 import os
@@ -108,22 +109,52 @@ def _unmodelled(cfg, pngs, work, tmp):
         yield k
 
 
-def _batch(cfg, pngs, ks, work, tmp):
+def _layers(cfg, d, work, k, how):
+    """Finishes frame k from its two searches (the runs view_ and inset_ of the folder d)."""
+    from gwarhol import dynamic, layers
+    from gwarhol.report import rgb
+    n, m, images, runs = cfg["transform"]["pixels"], cfg["rearrange"]["modelled"], [], []
+    for run in (f"{d}/inset_{k + 1:05d}", f"{d}/view_{k + 1:05d}"):
+        there = os.path.exists(f"{run}/output.png")
+        images.append(np.asarray(Image.open(f"{run}/output.png").convert("RGB").resize((n, n), Image.NEAREST), float).transpose(2, 0, 1)[:, ::-1] / 255
+                      if there else None)
+        runs += [json.load(open(f"{run}/run.json"))] if there else []
+    if not runs:
+        _save(work, k, None, {"pieces": 0, "score": None, **how}, None)
+        return
+    x = layers.assemble(*images, dynamic.curves(work, k, "inset"), dynamic.curves(work, k, "scenery"), how["box"], n, m["scenery_level"], m["blend_px"])
+    pieces = [len(r["triggers"]) for r in runs]
+    _save(work, k, Image.fromarray(rgb(x)), {"pieces": sum(pieces), "score": float(np.average([r["score"][0] for r in runs], weights=pieces)), **how},
+          runs[0]["sources"])
+
+
+def _batch(cfg, pngs, ks, work, tmp, chosen=None):
     """The frames ks of pngs in one modelled search; if it fails, one search each, so that a bad frame does not take the others with it
-    -> the frames that failed. A frame where nothing is found is one without lines."""
+    -> the frames that failed. A frame where nothing is found is one without lines.
+    chosen: per frame, what dynamic.choose or layers.choose took (contours: dynamic, layers)."""
+    from gwarhol import dynamic, layers
     from gwarhol.config import OUTPUTS
     from gwarhol.modelled import main_batch
 
+    extra = lambda k: chosen[k] if chosen else {}
+
     def go(ks):
+        apart = [k for k in ks if chosen and chosen[k]["contours"] == "layers"]
+        todo = [(pngs[k], k, chosen and chosen[k]["contours"]) for k in ks if k not in apart]
+        todo += [(f"{work}/{png}_{k + 1:05d}.png", k, how) for k in apart for png, how in (("view", "scenery"), ("inset", "inset"))]
+        known = [[dynamic.curves(work, k, how) for _, k, how in todo]] if chosen else []
         with tempfile.TemporaryDirectory(dir=tmp) as d:
-            main_batch({**cfg, "output_dir": d, "outputs": {k: k == "output" for k in OUTPUTS["modelled"]}}, [pngs[k] for k in ks])
-            for k in ks:
+            main_batch({**cfg, "output_dir": d, "outputs": {k: k == "output" for k in OUTPUTS["modelled"]}}, [p for p, _, _ in todo], *known)
+            for k in apart:
+                _layers(cfg, d, work, k, chosen[k])
+            for k in set(ks) - set(apart):
                 run = f"{d}/{os.path.splitext(os.path.basename(pngs[k]))[0]}"
                 if not os.path.exists(f"{run}/output.png"):            # no contour in this frame
-                    _save(work, k, None, {"pieces": 0, "score": None}, None)
+                    _save(work, k, None, {"pieces": 0, "score": None, **extra(k)}, None)
                     continue
                 r = json.load(open(f"{run}/run.json"))
-                _save(work, k, Image.open(f"{run}/output.png").convert("RGB"), {"pieces": len(r["triggers"]), "score": r["score"][0]}, r["sources"])
+                _save(work, k, Image.open(f"{run}/output.png").convert("RGB"), {"pieces": len(r["triggers"]), "score": r["score"][0], **extra(k)},
+                      r["sources"])
 
     for group in [ks] + [[k] for k in ks]:
         group = [k for k in group if not _finished(work, k)]
@@ -132,20 +163,42 @@ def _batch(cfg, pngs, ks, work, tmp):
                 go(group)
         except Exception as e:
             if len(group) == 1 and isinstance(e, ValueError) and "no trigger" in str(e):
-                _save(work, group[0], None, {"pieces": 0, "score": None}, None)
+                _save(work, group[0], None, {"pieces": 0, "score": None, **extra(group[0])}, None)
             else:
                 traceback.print_exc()
     return [k for k in ks if not _finished(work, k)]
 
 
+def _wanted(cfg, n):
+    """Numbers of the frames to make, of the n of the clip: all, or those of video.only."""
+    v = cfg["video"]
+    return [k for k in range(n) if v["only"] is None or v["only"][0] <= k / v["fps"] < v["only"][1]]
+
+
+def _shown(work, pngs):
+    """The part of every frame that is shown (contours: layers), or the frames themselves."""
+    views = [f"{work}/view_{k + 1:05d}.png" for k in range(len(pngs))]
+    return views if all(map(os.path.exists, views)) else pngs
+
+
 def _modelled(cfg, pngs, work, tmp):
-    """Finishes the frames BATCH at a time, video.searches searches at once -> their numbers. Every frame on its own (no continuity)."""
+    """Finishes the frames (_wanted) BATCH at a time, video.searches searches at once -> their numbers. Every frame on its own (no continuity)."""
     from concurrent.futures import ProcessPoolExecutor, as_completed
     from multiprocessing import get_context
-    todo = [k for k in range(len(pngs)) if not _finished(work, k)]
-    todo, failed = [todo[i:i + BATCH] for i in range(0, len(todo), BATCH)], []
+    from gwarhol import dynamic, layers
+    chosen, size, contours = None, BATCH, cfg["rearrange"]["modelled"]["contours"]
+    if contours in ("dynamic", "layers"):
+        chosen = (layers if contours == "layers" else dynamic).choose(cfg, pngs, work)
+        if contours == "layers":                                       # two searches per frame, on the part of it that is shown
+            cfg, pngs, size = {**cfg, "input": {**cfg["input"], "crop": None}}, _shown(work, pngs), BATCH // 2
+        how = [c["contours"] for c in chosen]
+        print("contours: " + ", ".join(f"{h} in {how.count(h)} frames" for h in sorted(set(how))) + f", {sum(a != b for a, b in zip(how, how[1:]))} changes", flush=True)
+        if cfg["outputs"]["contours"]:
+            dynamic.sheet(cfg, pngs, work, chosen, f"{cfg['output_dir']}/contours.png")
+    todo = [k for k in _wanted(cfg, len(pngs)) if not _finished(work, k)]
+    todo, failed = [todo[i:i + size] for i in range(0, len(todo), size)], []
     with ProcessPoolExecutor(int(cfg["video"]["searches"]), get_context("spawn")) as pool:
-        jobs = {pool.submit(_batch, cfg, pngs, ks, work, tmp): ks for ks in todo}
+        jobs = {pool.submit(_batch, cfg, pngs, ks, work, tmp, chosen): ks for ks in todo}
         try:
             for j in as_completed(jobs):
                 bad = j.result()
@@ -165,43 +218,52 @@ def main(cfg):
     from gwarhol.report import rgb
     inp, v, out, n = cfg["input"], cfg["video"], cfg["output_dir"], cfg["transform"]["pixels"]
     secs = duration(inp["video"])
+    if v["only"]:
+        if v["only"][0] >= secs:
+            raise ValueError(f"video.only starts after the end of {inp['video']} ({secs:.1f} s)")
+        secs = min(secs, v["only"][1]) - v["only"][0]
+    part = "_{:g}-{:g}s".format(*v["only"]) if v["only"] else ""        # its files do not take the place of the whole clip's
     if secs > v["max_seconds"]:
-        raise ValueError(f"{inp['video']} lasts {secs:.1f} s, more than video.max_seconds ({v['max_seconds']:g} s)")
+        raise ValueError(f"{inp['video']}: {secs:.1f} s to make, more than video.max_seconds ({v['max_seconds']:g} s)")
     work, size, t0 = f"{out}/partial_{_settings(cfg)}", (n * SCALE, n * SCALE), time.time()
     os.makedirs(work, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         for f in ("in", "out", "side"):
             os.makedirs(f"{tmp}/{f}")
         pngs = frames(inp["video"], v["fps"], f"{tmp}/in")
-        old = sum(_finished(work, k) for k in range(len(pngs)))
-        print(f"{len(pngs)} frames ({secs:.1f} s at {v['fps']:g} fps)" + (f", {old} already done by an earlier run" if old else ""), flush=True)
-        if old < len(pngs):
+        ks = _wanted(cfg, len(pngs))
+        old = sum(_finished(work, k) for k in ks)
+        print(f"{len(ks)} frames ({secs:.1f} s at {v['fps']:g} fps)" + (f", {old} already done by an earlier run" if old else ""), flush=True)
+        if old < len(ks):
             steps, soon = (_modelled, BATCH * int(v["searches"])) if cfg["rearrange"]["mode"] == "modelled" else (_unmodelled, 5)
             for i, _ in enumerate(steps(cfg, pngs, work, tmp), 1):
                 if i == soon or i % PROGRESS == 0:
                     per = (time.time() - t0) / i
-                    print(f"{old + i}/{len(pngs)} frames: {per:.1f} s per frame, about {per * (len(pngs) - old - i) / 60:.0f} min left", flush=True)
-        done = [json.load(open(f"{work}/{k + 1:05d}.json")) for k in range(len(pngs))]
+                    print(f"{old + i}/{len(ks)} frames: {per:.1f} s per frame, about {per * (len(ks) - old - i) / 60:.0f} min left", flush=True)
+        done = [json.load(open(f"{work}/{k + 1:05d}.json")) for k in ks]
         a, rows = Image.new("RGB", size), [d["row"] for d in done]
+        shown = _shown(work, pngs)
+        crop = inp.get("crop") if shown is pngs else None
         level = np.median([d["level"] for d in done if d["level"]] or [1])                     # one for the clip: a level per frame flickers
-        for k, row in enumerate(rows):
+        for i, (k, row) in enumerate(zip(ks, rows)):
             if row["score"] is not None:                               # a frame without lines repeats the previous image
                 a = Image.open(f"{work}/{k + 1:05d}.png").convert("RGB").resize(size, Image.NEAREST)
-                if done[k]["level"]:
+                if done[i]["level"]:
                     a = a.point(lambda x: min(round(x / level), 255))
-            tgt = load_target(pngs[k], inp["kind"], n, inp.get("fill", "white"), inp.get("crop"))
-            a.save(f"{tmp}/out/{k + 1:05d}.png")
+            tgt = load_target(shown[k], inp["kind"], n, inp.get("fill", "white"), crop)
+            a.save(f"{tmp}/out/{i + 1:05d}.png")
             side = Image.new("RGB", (2 * size[0], size[1]))
             side.paste(Image.fromarray(rgb(tgt)).resize(size, Image.NEAREST), (0, 0)); side.paste(a, (size[0], 0))
-            side.save(f"{tmp}/side/{k + 1:05d}.png")
+            side.save(f"{tmp}/side/{i + 1:05d}.png")
         for name, folder in (("video", "out"), ("side_by_side", "side")):
             if cfg["outputs"][name]:
-                encode(f"{tmp}/{folder}", v["fps"], f"{out}/{'output' if name == 'video' else name}.mp4")
+                encode(f"{tmp}/{folder}", v["fps"], f"{out}/{'output' if name == 'video' else name}{part}.mp4")
     scored = [r for r in rows if r["score"] is not None]
     reused = [r["reused"] for r in scored[1:] if "reused" in r]
     print(f"{len(rows)} frames in {(time.time() - t0) / 60:.1f} min" + (f" ({old} from an earlier run)" if old else "")
           + f"; median score {np.median([r['score'] for r in scored] or [0]):.2f}"
           + (f", median share of pieces reused {np.median(reused):.0%}" if reused else ""), flush=True)
-    with open(f"{out}/run.json", "w") as f:
+    with open(f"{out}/run{part}.json", "w") as f:
         json.dump({"config": cfg, "sources": next((d["sources"] for d in done if d["sources"]), None), "frames": rows}, f, indent=1, default=str)
-    shutil.rmtree(work)                                                # this run's own frames, now in the videos
+    if not part:
+        shutil.rmtree(work)                                            # this run's own frames, now in the videos

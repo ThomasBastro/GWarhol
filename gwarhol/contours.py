@@ -7,6 +7,7 @@ removed; then the lines of the DexiNed edge map (Soria et al. 2020, kornia, BIPE
 import hashlib
 import os
 import urllib.request
+from functools import lru_cache
 import numpy as np
 from scipy import ndimage
 from scipy.sparse import coo_matrix
@@ -66,9 +67,20 @@ def _outline(fg):
     return [(c[p], False) for p in pieces if inside[p[0]] and len(p) >= MIN_CURVE]
 
 
+@lru_cache(1)
+def _dexined(dev):
+    from kornia.models.dexined import DexiNed
+    return DexiNed(pretrained=True).eval().to(dev)
+
+
+@lru_cache(1)
+def _u2net_session():
+    import onnxruntime
+    return onnxruntime.InferenceSession(U2NET_PATH, providers=["CPUExecutionProvider"])
+
+
 def _u2net(big):
     """Salient-object probability (U2NET_PX, U2NET_PX) of an image (3, h, w) in [0, 1], row 0 at the top."""
-    import onnxruntime
     from PIL import Image
     if not os.path.exists(U2NET_PATH):
         os.makedirs(os.path.dirname(U2NET_PATH), exist_ok=True)
@@ -80,7 +92,7 @@ def _u2net(big):
     x = np.stack([np.asarray(Image.fromarray((ch * 255).astype(np.uint8)).resize((U2NET_PX, U2NET_PX), Image.BILINEAR)) / 255
                   for ch in big])
     x = ((x - np.array(RGB_MEAN)[:, None, None]) / np.array(RGB_STD)[:, None, None])[None].astype(np.float32)
-    sess = onnxruntime.InferenceSession(U2NET_PATH, providers=["CPUExecutionProvider"])
+    sess = _u2net_session()
     p = sess.run(None, {sess.get_inputs()[0].name: x})[0][0, 0]
     return (p - p.min()) / max(p.max() - p.min(), 1e-9)
 
@@ -108,13 +120,12 @@ def _ml_maps(path, kind, fill, crop=None):
     """DexiNed edge probability and U^2-Net subject probability, both (ML_PX, ML_PX), row 0 at the top."""
     import torch                                                      # heavy: only when ML contours are asked for
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    from kornia.models.dexined import DexiNed
     from PIL import Image
     big = load_target(path, kind, ML_PX, fill, crop)[:, ::-1].copy()       # row 0 at the top for the networks
     x = torch.tensor(big[None] * 255, dtype=torch.float32, device=dev)
     c3 = lambda v: torch.tensor(v, device=dev)[None, :, None, None]
     with torch.no_grad():
-        edge = torch.sigmoid(DexiNed(pretrained=True).eval().to(dev)(x[:, [2, 1, 0]] - c3(BGR_MEAN)))[0, 0].cpu().numpy()
+        edge = torch.sigmoid(_dexined(dev)(x[:, [2, 1, 0]] - c3(BGR_MEAN)))[0, 0].cpu().numpy()
     sal = np.asarray(Image.fromarray((_u2net(big) * 255).astype(np.uint8)).resize((ML_PX, ML_PX), Image.BILINEAR)) / 255
     return edge, sal
 
@@ -180,6 +191,11 @@ def feature_curves(path, kind, n, fill, m, crop=None, maps=None):
     edge, sal = _ml_maps(path, kind, fill, crop)
     if maps is not None:
         maps.update(edge=edge, subject=sal)
+    return map_curves(edge, sal, n, m)
+
+
+def map_curves(edge, sal, n, m):
+    """The lines of feature_curves, from the networks' maps."""
     f = ML_PX / n
     if m["subject_only"] and (sal > 0.5).any():
         edge = edge * ndimage.binary_dilation(sal > 0.5, iterations=int(2 * f))
